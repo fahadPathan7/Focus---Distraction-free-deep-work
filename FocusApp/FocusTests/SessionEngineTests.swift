@@ -1,0 +1,188 @@
+import Foundation
+import Testing
+@testable import Focus
+
+@Suite("Session engine")
+struct SessionEngineTests {
+    let subject = UUID()
+
+    @Test func startSchedulesEndAndCounts() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        #expect(h.engine.focusRun?.plannedSeconds == 2700)
+        #expect(h.notifier.focusEnds == [h.clock.now.addingTimeInterval(2700)])
+        h.clock.advance(600)
+        #expect(h.engine.focusRun?.remaining(at: h.clock.now) == 2100)
+    }
+
+    @Test func completionRecordsStartsBreakAndAsksForRating() {
+        let h = EngineHarness(breakMinutes: 10)
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(25 * 60)
+        h.engine.tick()
+
+        #expect(h.recorder.recorded.count == 1)
+        #expect(h.recorder.recorded.first?.completed == true)
+        #expect(h.recorder.recorded.first?.focusedSeconds == 1500)
+        #expect(h.engine.breakRun != nil)
+        #expect(h.engine.pendingRating?.completed == true)
+        #expect(h.events.contains { if case .focusCompleted = $0 { true } else { false } })
+
+        h.clock.advance(10 * 60)
+        h.engine.tick()
+        #expect(h.engine.phase == .idle)
+        #expect(h.events.last == .breakEnded(overdue: false))
+    }
+
+    @Test func pauseExcludesPausedTime() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(300)
+        h.engine.pause()
+        h.clock.advance(3600) // paused for an hour
+        h.engine.tick()
+        #expect(h.engine.focusRun?.focused(at: h.clock.now) == 300)
+        #expect(h.recorder.recorded.isEmpty)
+        h.engine.resume()
+        h.clock.advance(1200)
+        h.engine.tick()
+        #expect(h.recorder.recorded.first?.focusedSeconds == 1500)
+    }
+
+    @Test func stopEarlySavesIncompleteAndUndoRestores() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        let id = h.engine.focusRun?.sessionID
+        h.clock.advance(18 * 60)
+        h.engine.stop()
+
+        #expect(h.engine.phase == .idle)
+        #expect(h.recorder.recorded.first?.completed == false)
+        #expect(h.recorder.recorded.first?.focusedSeconds == 1080)
+        #expect(h.engine.undo?.recorded == true)
+
+        h.clock.advance(2)
+        h.engine.undoStop()
+        #expect(h.recorder.deleted == [id].compactMap { $0 })
+        #expect(h.recorder.recorded.isEmpty)
+        #expect(h.engine.focusRun?.sessionID == id)
+        // Time kept running during the 2 seconds before undo.
+        #expect(h.engine.focusRun?.focused(at: h.clock.now) == 1082)
+    }
+
+    @Test func undoExpiresThenAsksForRating() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        h.clock.advance(10 * 60)
+        h.engine.stop()
+        #expect(h.engine.pendingRating == nil)
+        h.clock.advance(SessionEngine.undoWindow + 0.1)
+        h.engine.tick()
+        #expect(h.engine.undo == nil)
+        #expect(h.engine.pendingRating?.completed == false)
+    }
+
+    @Test func sessionsUnderAMinuteAreNotSaved() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(30)
+        h.engine.stop()
+        #expect(h.recorder.recorded.isEmpty)
+        #expect(h.engine.undo?.recorded == false)
+        h.clock.advance(10)
+        h.engine.tick()
+        #expect(h.engine.pendingRating == nil)
+    }
+
+    @Test func ratingIsSavedAndCleared() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(1500)
+        h.engine.tick()
+        let id = h.engine.pendingRating?.sessionID
+        h.engine.rate(4)
+        #expect(id.flatMap { h.recorder.ratings[$0] } == 4)
+        #expect(h.engine.pendingRating == nil)
+    }
+
+    @Test func sleepingPastTheEndCompletesOnWake() {
+        let h = EngineHarness(breakMinutes: 10)
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        let endsAt = h.engine.focusRun?.endsAt
+        h.clock.advance(3 * 3600) // lid closed for three hours
+        h.engine.tick()
+        #expect(h.recorder.recorded.first?.endedAt == endsAt)
+        #expect(h.recorder.recorded.first?.completed == true)
+        #expect(h.engine.phase == .idle) // the break is long over
+        #expect(h.engine.pendingRating != nil)
+    }
+
+    @Test func slipsAreTrackedPerSession() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.engine.recordSlip(kind: .app, target: "com.hnc.Discord", continued: false)
+        #expect(!h.engine.hasContinued("com.hnc.Discord"))
+        h.engine.recordSlip(kind: .app, target: "com.hnc.Discord", continued: true)
+        #expect(h.engine.hasContinued("com.hnc.Discord"))
+        h.clock.advance(1500)
+        h.engine.tick()
+        #expect(h.recorder.recorded.first?.slips.count == 2)
+        #expect(h.engine.pendingRating?.continuedSlips == 1)
+    }
+
+    @Test func skipBreakAndStartFromBreak() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(1500)
+        h.engine.tick()
+        h.engine.skipBreak()
+        #expect(h.engine.phase == .idle)
+
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(1500)
+        h.engine.tick()
+        h.engine.startFocus(subjectID: subject, minutes: 35)
+        #expect(h.engine.focusRun?.plannedMinutes == 35)
+    }
+
+    @Test func recoveryResumeIgnoresTimeWhileQuit() throws {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        h.clock.advance(20 * 60)
+        h.engine.persistNow()
+
+        // Relaunch two hours later with the same saved state.
+        let relaunched = SessionEngine(clock: h.clock, recorder: h.recorder, notifier: h.notifier,
+                                       stateStore: h.store, autoTick: false)
+        h.clock.advance(2 * 3600)
+        let info = try #require(relaunched.restorePersistedState())
+        #expect(info.focusedSeconds == 1200)
+        relaunched.resolveRecovery(resume: true)
+        #expect(relaunched.focusRun?.remaining(at: h.clock.now) == 1500.0)
+    }
+
+    @Test func recoverySaveAsIncomplete() throws {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        h.clock.advance(20 * 60)
+        h.engine.persistNow()
+        let relaunched = SessionEngine(clock: h.clock, recorder: h.recorder, notifier: h.notifier,
+                                       stateStore: h.store, autoTick: false)
+        h.clock.advance(3600)
+        _ = try #require(relaunched.restorePersistedState())
+        relaunched.resolveRecovery(resume: false)
+        #expect(relaunched.phase == .idle)
+        #expect(h.recorder.recorded.last?.completed == false)
+        #expect(h.recorder.recorded.last?.focusedSeconds == 1200)
+        #expect(h.store.state == nil)
+    }
+
+    @Test func persistedStateRoundTrips() throws {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.engine.recordSlip(kind: .website, target: "reddit.com", continued: true)
+        let data = try JSONEncoder().encode(h.store.state)
+        let decoded = try JSONDecoder().decode(PersistedEngineState.self, from: data)
+        #expect(decoded == h.store.state)
+    }
+}

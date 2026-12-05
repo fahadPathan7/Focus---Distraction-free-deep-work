@@ -1,0 +1,71 @@
+/* YouTube study mode. Everything is scoped to html.focus-study-mode,
+   which is only set during a Focus session. */
+
+/* Home feed */
+html.focus-study-mode ytd-browse[page-subtype="home"] ytd-rich-grid-renderer,
+html.focus-study-mode ytd-browse[page-subtype="home"] #contents,
+html.focus-study-mode ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-renderer,
+html.focus-study-mode ytd-browse[page-subtype="home"] #chips-wrapper,
+
+/* Shorts everywhere */
+html.focus-study-mode ytd-reel-shelf-renderer,
+html.focus-study-mode ytd-rich-shelf-renderer[is-shorts],
+html.focus-study-mode ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+html.focus-study-mode grid-shelf-view-model,
+html.focus-study-mode ytm-shorts-lockup-view-model,
+html.focus-study-mode ytm-shorts-lockup-view-model-v2,
+html.focus-study-mode ytd-video-renderer:has(a[href^="/shorts/"]),
+html.focus-study-mode ytd-guide-entry-renderer:has(a[title="Shorts"]),
+html.focus-study-mode ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+
+/* Recommendations next to and under videos */
+html.focus-study-mode ytd-watch-flexy #secondary #related,
+html.focus-study-mode ytd-watch-next-secondary-results-renderer,
+html.focus-study-mode ytd-watch-flexy #below ytd-item-section-renderer[section-identifier="watch-next-feed"],
+
+/* Comments */
+html.focus-study-mode ytd-comments#comments,
+html.focus-study-mode ytd-watch-flexy #comments,
+
+/* End screens, cards and autoplay-next */
+html.focus-study-mode .ytp-endscreen-content,
+html.focus-study-mode .videowall-endscreen,
+html.focus-study-mode .ytp-ce-element,
+html.focus-study-mode .ytp-cards-teaser,
+html.focus-study-mode .ytp-autonav-endscreen-countdown-overlay,
+html.focus-study-mode .ytp-fullscreen-grid,
+html.focus-study-mode .ytp-fullerscreen-edu-button,
+html.focus-study-mode .ytp-autonav-toggle-button-container {
+  display: none !important;
+}
+
+/* Calm placeholder on the home page */
+#focus-study-placeholder {
+  display: none;
+}
+
+html.focus-study-mode.focus-home #focus-study-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  position: fixed;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  pointer-events: none;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--yt-spec-text-secondary, #606060);
+  text-align: center;
+}
+
+html.focus-study-mode.focus-home #focus-study-placeholder strong {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--yt-spec-text-primary, #0f0f0f);
+}
+
+html.focus-study-mode.focus-home #focus-study-placeholder span {
+  font-size: 15px;
+}

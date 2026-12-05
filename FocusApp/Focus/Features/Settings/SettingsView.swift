@@ -1,0 +1,650 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum SettingsTab: CaseIterable {
+    case general, subjects, distractions, data
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .subjects: "Subjects"
+        case .distractions: "Distractions"
+        case .data: "Data"
+        }
+    }
+
+    /// Fixed content height per tab, so the window can animate to it before the tab draws.
+    var height: CGFloat {
+        switch self {
+        case .general: 680
+        case .subjects: 460
+        case .distractions: 580
+        case .data: 300
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .general: "gearshape"
+        case .subjects: "books.vertical"
+        case .distractions: "hourglass"
+        case .data: "externaldrive"
+        }
+    }
+
+    @ViewBuilder var view: some View {
+        switch self {
+        case .general: GeneralSettingsView()
+        case .subjects: SubjectsSettingsView()
+        case .distractions: DistractionsSettingsView()
+        case .data: DataSettingsView()
+        }
+    }
+}
+
+/// A row of editable length boxes (minutes); the highlighted one is the default.
+struct PresetBoxes: View {
+    var title: String
+    @Binding var values: [Int]
+    @Binding var defaultIndex: Int
+    var range: ClosedRange<Int>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                Spacer()
+                Text("Default \(values[min(max(0, defaultIndex), values.count - 1)]) min")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+            }
+            HStack(spacing: Spacing.s) {
+                ForEach(values.indices, id: \.self) { index in
+                    LengthBox(value: $values[index], isDefault: index == defaultIndex, range: range) {
+                        withAnimation(Motion.quick) { defaultIndex = index }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+        .animation(Motion.quick, value: values)
+        .animation(Motion.quick, value: defaultIndex)
+    }
+}
+
+/// One box: click the number to make it the default; the arrows on its edge change it by 5.
+private struct LengthBox: View {
+    @Binding var value: Int
+    var isDefault: Bool
+    var range: ClosedRange<Int>
+    var onSelect: () -> Void
+
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: onSelect) {
+                Text("\(value)")
+                    .font(.system(.body, design: .rounded, weight: isDefault ? .bold : .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(isDefault ? Color.focusTint : .primary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .handCursor()
+            .help(isDefault ? "\(value) min is your default" : "Make \(value) min the default")
+
+            VStack(spacing: 0) {
+                arrow("chevron.up", delta: Preferences.lengthStep, enabled: value < range.upperBound)
+                arrow("chevron.down", delta: -Preferences.lengthStep, enabled: value > range.lowerBound)
+            }
+            .frame(width: 20)
+            .padding(.trailing, 2)
+        }
+        .frame(width: 72, height: 34)
+        .background(background, in: RoundedRectangle(cornerRadius: Radius.chip + 2, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.chip + 2, style: .continuous)
+                .strokeBorder(isDefault ? Color.focusTint.opacity(0.7) : .clear, lineWidth: 1)
+        )
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(value) minutes\(isDefault ? ", default" : "")")
+        .accessibilityAddTraits(isDefault ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { onSelect() }
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(Preferences.lengthStep)
+            case .decrement: step(-Preferences.lengthStep)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var background: Color {
+        if isDefault { return Color.focusTint.opacity(0.16) }
+        return Color.primary.opacity(hovered ? 0.09 : 0.06)
+    }
+
+    private func step(_ delta: Int) {
+        value = Preferences.stepped(value, by: delta, in: range)
+    }
+
+    private func arrow(_ symbol: String, delta: Int, enabled: Bool) -> some View {
+        Button {
+            withAnimation(Motion.quick) { step(delta) }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .bold))
+                .frame(width: 20, height: 15)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .opacity(enabled ? (hovered ? 1 : 0.6) : 0.2)
+        .disabled(!enabled)
+        .handCursor()
+        .help(delta > 0 ? "Add 5 minutes" : "Remove 5 minutes")
+    }
+}
+
+// MARK: - General
+
+struct GeneralSettingsView: View {
+    @Environment(Preferences.self) private var prefs
+    @Environment(LaunchAtLogin.self) private var launchAtLogin
+
+    var body: some View {
+        @Bindable var prefs = prefs
+        Form {
+            Section("Goals") {
+                Stepper(value: goalHours, in: 0.5...12, step: 0.5) {
+                    LabeledContent("Daily goal", value: Fmt.duration(prefs.dailyGoalSeconds))
+                }
+            }
+
+            Section {
+                PresetBoxes(title: "Focus lengths", values: $prefs.focusPresets,
+                            defaultIndex: $prefs.defaultFocusIndex, range: Preferences.sessionRange)
+                PresetBoxes(title: "Break lengths", values: $prefs.breakPresets,
+                            defaultIndex: $prefs.defaultBreakIndex, range: Preferences.breakRange)
+            } header: {
+                Text("Lengths")
+            } footer: {
+                Text("In minutes. Click a number to make it the default; the arrows change it by 5.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section("Behavior") {
+                Toggle("Play soft chimes", isOn: $prefs.soundsOn)
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.set($0) }
+                ))
+                if let error = launchAtLogin.lastError {
+                    Text(error).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                Toggle("Global shortcut", isOn: $prefs.hotKeyEnabled)
+                    .onChange(of: prefs.hotKeyEnabled) { applyHotKey() }
+                LabeledContent("Open Focus") {
+                    ShortcutRecorder(combo: $prefs.hotKey)
+                        .handCursor()
+                        .disabled(!prefs.hotKeyEnabled)
+                        .onChange(of: prefs.hotKey) { applyHotKey() }
+                }
+            } header: {
+                Text("Keyboard")
+            } footer: {
+                Text("Opens the Focus menu from anywhere.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var goalHours: Binding<Double> {
+        Binding(get: { Double(prefs.dailyGoalMinutes) / 60 },
+                set: { prefs.dailyGoalMinutes = Int(($0 * 60).rounded()) })
+    }
+
+    private func applyHotKey() {
+        if prefs.hotKeyEnabled {
+            HotKeyCenter.shared.register(prefs.hotKey)
+        } else {
+            HotKeyCenter.shared.unregister()
+        }
+    }
+}
+
+/// Click, then press a key combination with ⌘, ⌥ or ⌃. Esc cancels.
+struct ShortcutRecorder: View {
+    @Binding var combo: HotKeyCombo
+    @State private var isRecording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button(isRecording ? "Type shortcut…" : combo.display) {
+            isRecording ? stop() : startRecording()
+        }
+        .monospaced()
+        .frame(minWidth: 110)
+        .onDisappear(perform: stop)
+        .accessibilityLabel(isRecording ? "Recording shortcut" : "Shortcut \(combo.display)")
+    }
+
+    private func startRecording() {
+        isRecording = true
+        HotKeyCenter.shared.unregister()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                if event.keyCode == 53 { // Esc
+                    stop()
+                } else if let newCombo = HotKeyCenter.combo(from: event) {
+                    combo = newCombo
+                    stop()
+                }
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if isRecording { HotKeyCenter.shared.register(combo) }
+        isRecording = false
+    }
+}
+
+// MARK: - Subjects
+
+struct SubjectsSettingsView: View {
+    @Environment(HistoryStore.self) private var store
+    @State private var newName = ""
+
+    var body: some View {
+        Form {
+            Section {
+                if store.activeSubjects.isEmpty {
+                    Text("No subjects yet. Add the things you study.")
+                        .foregroundStyle(.secondary)
+                }
+                let subjects = store.activeSubjects
+                ForEach(Array(subjects.enumerated()), id: \.element.id) { index, subject in
+                    SubjectRow(subject: subject, index: index, count: subjects.count)
+                }
+                AddRow(label: "Add subject", placeholder: "e.g. Biology", text: $newName, onAdd: add)
+            } header: {
+                Text("Subjects")
+            } footer: {
+                Text("Use the arrows to change the order shown in the menu bar. Archiving keeps a subject's history in your stats.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            let archived = store.subjects.filter(\.isArchived)
+            if !archived.isEmpty {
+                Section("Archived") {
+                    ForEach(archived) { subject in
+                        HStack {
+                            SubjectDot(color: subject.color.color)
+                            Text(subject.name).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Restore") { store.setArchived(subject.id, false) }
+                                .handCursor()
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func add() {
+        store.addSubject(name: newName)
+        newName = ""
+    }
+}
+
+private struct SubjectRow: View {
+    @Environment(HistoryStore.self) private var store
+    var subject: SubjectInfo
+    var index: Int
+    var count: Int
+    @State private var name = ""
+
+    var body: some View {
+        HStack(spacing: Spacing.s) {
+            Menu {
+                ForEach(SubjectColor.allCases) { color in
+                    Button {
+                        store.setColor(subject.id, color)
+                    } label: {
+                        Label(color.label, systemImage: color == subject.color ? "checkmark.circle.fill" : "circle.fill")
+                    }
+                }
+            } label: {
+                Circle()
+                    .fill(subject.color.color)
+                    .frame(width: 14, height: 14)
+                    .padding(3)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .handCursor()
+            .buttonStyle(.plain)
+            .handCursor()
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Change color")
+            .accessibilityLabel("Color, \(subject.color.label)")
+
+            TextField("Name", text: $name)
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .textFieldStyle(.plain)
+                .onSubmit { store.rename(subject.id, to: name) }
+                .help("Click to rename, then press Return")
+
+            HStack(spacing: 2) {
+                Button {
+                    withAnimation(Motion.quick) { store.moveSubjects(from: [index], to: index - 1) }
+                } label: {
+                    Image(systemName: "chevron.up").frame(width: 20, height: 20).contentShape(Rectangle())
+                }
+                .disabled(index == 0)
+                .opacity(index == 0 ? 0.3 : 1)
+                .help("Move up")
+                .accessibilityLabel("Move \(subject.name) up")
+
+                Button {
+                    withAnimation(Motion.quick) { store.moveSubjects(from: [index], to: index + 2) }
+                } label: {
+                    Image(systemName: "chevron.down").frame(width: 20, height: 20).contentShape(Rectangle())
+                }
+                .disabled(index == count - 1)
+                .opacity(index == count - 1 ? 0.3 : 1)
+                .help("Move down")
+                .accessibilityLabel("Move \(subject.name) down")
+            }
+            .buttonStyle(.borderless)
+            .handCursor()
+            .foregroundStyle(.secondary)
+
+            Button {
+                store.setArchived(subject.id, true)
+            } label: {
+                Image(systemName: "archivebox")
+            }
+            .buttonStyle(.borderless)
+            .handCursor()
+            .help("Archive")
+            .accessibilityLabel("Archive \(subject.name)")
+        }
+        .onAppear { name = subject.name }
+        .onChange(of: subject.name) { _, newValue in name = newValue }
+    }
+}
+
+// MARK: - Distractions
+
+struct DistractionsSettingsView: View {
+    @Environment(Preferences.self) private var prefs
+    @Environment(LocalServer.self) private var server
+    @Environment(AppRouter.self) private var router
+    @State private var newSite = ""
+    @State private var siteError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(prefs.distractingApps) { app in
+                    HStack(spacing: Spacing.s) {
+                        AppIcon(bundleID: app.bundleID)
+                        Text(app.name)
+                        Spacer()
+                        removeButton { prefs.distractingApps.removeAll { $0.bundleID == app.bundleID } }
+                    }
+                }
+                Menu("Add App…") {
+                    ForEach(runningCandidates, id: \.bundleID) { candidate in
+                        Button(candidate.name) { prefs.distractingApps.append(candidate) }
+                    }
+                    if !runningCandidates.isEmpty { Divider() }
+                    Button("Choose from Applications…", action: chooseApp)
+                }
+                .fixedSize()
+                .handCursor()
+            } header: {
+                Text("Apps")
+            } footer: {
+                Text("During a focus session, opening one of these shows a gentle reminder.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Websites") {
+                ForEach(prefs.distractingSites, id: \.self) { site in
+                    HStack {
+                        Image(systemName: "globe").foregroundStyle(.secondary)
+                        Text(site)
+                        Spacer()
+                        removeButton { prefs.distractingSites.removeAll { $0 == site } }
+                    }
+                }
+                AddRow(label: "Add website", placeholder: "reddit.com", text: $newSite, onAdd: addSite)
+                if let siteError {
+                    Text(siteError).font(.caption).foregroundStyle(.secondary)
+                }
+                if !missingDefaultSites.isEmpty {
+                    Button("Restore Default Sites") {
+                        prefs.distractingSites.append(contentsOf: missingDefaultSites)
+                    }
+                    .help("Adds back: \(missingDefaultSites.joined(separator: ", "))")
+                    .handCursor()
+                }
+            }
+
+            Section {
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    let connected = server.isExtensionConnected(at: context.date)
+                    LabeledContent("Edge extension") {
+                        Label(connected ? "Connected" : "Not connected",
+                              systemImage: connected ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(connected ? Color.green : Color.secondary)
+                    }
+                }
+                if let error = server.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("How to install") {
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        Text("1. Click **Show Extension Folder** below. This also copies the folder's location.")
+                        Text("2. In Edge, open **edge://extensions**.")
+                        Text("3. Turn on **Developer mode** (left sidebar).")
+                        Text("4. Click **Load unpacked**, press **⇧⌘G**, paste (**⌘V**), press Return, then click **Select**.")
+                        Text("YouTube study mode and website reminders then work during sessions.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                    .padding(.vertical, Spacing.xs)
+                }
+                Button("Show Extension Folder") { router.revealExtension() }
+                    .handCursor()
+            } header: {
+                Text("Browser")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func removeButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+        }
+        .buttonStyle(.borderless)
+        .handCursor()
+        .accessibilityLabel("Remove")
+    }
+
+    private var runningCandidates: [DistractingApp] {
+        let existing = Set(prefs.distractingApps.map(\.bundleID))
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app -> DistractingApp? in
+                guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+                      !existing.contains(id), let name = app.localizedName else { return nil }
+                return DistractingApp(bundleID: id, name: name)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(filePath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier,
+                  !prefs.isDistracting(bundleID: id) else { continue }
+            let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            prefs.distractingApps.append(DistractingApp(bundleID: id, name: name))
+        }
+    }
+
+    private var missingDefaultSites: [String] {
+        Preferences.defaultSites.filter { !prefs.distractingSites.contains($0) }
+    }
+
+    private func addSite() {
+        guard let domain = DomainRules.normalize(newSite) else {
+            siteError = "That doesn't look like a website. Try something like reddit.com."
+            return
+        }
+        siteError = nil
+        if !prefs.distractingSites.contains(domain) { prefs.distractingSites.append(domain) }
+        newSite = ""
+    }
+}
+
+private struct AppIcon: View {
+    var bundleID: String
+
+    var body: some View {
+        Group {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    .resizable()
+            } else {
+                Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Data
+
+struct DataSettingsView: View {
+    @Environment(HistoryStore.self) private var store
+    @State private var showingReset = false
+    @State private var confirmation = ""
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Saved sessions", value: "\(store.snapshots.count)")
+                LabeledContent("Stored at") {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Persistence.supportDirectory])
+                    }
+                    .handCursor()
+                }
+                Button("Export CSV…", action: export)
+                    .handCursor()
+            } header: {
+                Text("Your data")
+            } footer: {
+                Text("Everything stays on this Mac. Nothing is uploaded.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Button("Reset All Data…", role: .destructive) { showingReset = true }
+                    .handCursor()
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $showingReset) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                Text("Reset all data?").font(.headline)
+                Text("This deletes every session and subject. It can't be undone. Type RESET to confirm.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("RESET", text: $confirmation)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { showingReset = false; confirmation = "" }
+                        .keyboardShortcut(.cancelAction)
+                        .handCursor()
+                    Button("Delete Everything", role: .destructive) {
+                        store.resetAll()
+                        showingReset = false
+                        confirmation = ""
+                    }
+                    .disabled(confirmation != "RESET")
+                    .handCursor()
+                }
+            }
+            .padding(Spacing.xl)
+            .frame(width: 380)
+        }
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "Focus sessions \(Date.now.formatted(.iso8601.year().month().day())).csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try store.exportCSV().write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}
+
+/// A clearly-labelled input row with an Add button that lights up once you type.
+struct AddRow: View {
+    var label: String
+    var placeholder: String
+    @Binding var text: String
+    var onAdd: () -> Void
+
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        HStack(spacing: Spacing.s) {
+            TextField(label, text: $text, prompt: Text(placeholder))
+                .onSubmit { if !isEmpty { onAdd() } }
+            Button(action: onAdd) {
+                Label("Add", systemImage: "plus")
+            }
+            .buttonStyle(.borderedProminent)
+            .handCursor()
+            .disabled(isEmpty)
+            .help(isEmpty ? "Type something first" : "Add (Return)")
+        }
+    }
+}

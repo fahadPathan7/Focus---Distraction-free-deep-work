@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Focus – Study Mode",
+  "short_name": "Focus",
+  "version": "1.0.0",
+  "description": "Works with the Focus Mac app: YouTube study mode and gentle reminders on distracting sites during focus sessions.",
+  "minimum_chrome_version": "120",
+  "host_permissions": ["http://127.0.0.1:47823/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "Focus",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/idle-16.png",
+      "32": "icons/idle-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/active-16.png",
+    "32": "icons/active-32.png",
+    "48": "icons/active-48.png",
+    "128": "icons/active-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["shared/domain.js", "shared/messaging.js", "shared/overlay.js", "youtube.js"],
+      "css": ["youtube.css"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": ["*://*.youtube.com/*"],
+      "js": ["shared/domain.js", "shared/messaging.js", "shared/overlay.js", "warn.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

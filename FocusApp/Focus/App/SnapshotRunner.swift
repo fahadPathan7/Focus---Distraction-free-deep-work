@@ -1,0 +1,177 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+
+/// Debug-only: renders every screen with sample data to PNGs, in light and dark mode.
+///
+///     Focus.app/Contents/MacOS/Focus --snapshots /path/to/folder
+///
+/// Uses an in-memory store and a separate defaults suite, so real data is never touched.
+enum SnapshotRunner {
+    private final class MemoryState: EngineStateStoring {
+        func load() -> PersistedEngineState? { nil }
+        func save(_ state: PersistedEngineState?) {}
+    }
+
+    private struct Job {
+        var name: String
+        var size: CGSize?
+        var prepare: () -> Void = {}
+        var view: () -> AnyView
+    }
+
+    private static var environment: AppEnvironment?
+    private static var windows: [NSWindow] = []
+
+    static func run(into directory: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let suite = "com.personal.Focus.snapshots"
+        guard let defaults = UserDefaults(suiteName: suite),
+              let container = try? Persistence.makeContainer(inMemory: true) else { exit(1) }
+        defaults.removePersistentDomain(forName: suite)
+
+        let env = AppEnvironment(container: container, prefs: Preferences(defaults: defaults), stateStore: MemoryState())
+        environment = env
+        let subjects = seed(env)
+        let engine = env.engine
+        let now = Date()
+        let math = subjects[0]
+
+        func run(_ minutesAgo: Double, paused: Bool = false) -> FocusRun {
+            let start = now.addingTimeInterval(-minutesAgo * 60)
+            return FocusRun(sessionID: UUID(), subjectID: math, plannedSeconds: 2700, startedAt: start,
+                            runningSince: paused ? nil : start, accumulated: paused ? minutesAgo * 60 : 0)
+        }
+
+        let pending = PendingRating(sessionID: UUID(), subjectID: math, focusedSeconds: 2700, continuedSlips: 1, completed: true)
+        var jobs: [Job] = [
+            Job(name: "popover-idle", prepare: { engine.debugSet(phase: .idle) }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-default-40", prepare: { env.prefs.focusPresets[3] = 40; env.prefs.defaultBreakIndex = 2 }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-focusing", prepare: { engine.debugSet(phase: .focusing(run(12.75))) }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-paused", prepare: { engine.debugSet(phase: .focusing(run(30, paused: true))) }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-break", prepare: {
+                engine.debugSet(phase: .onBreak(BreakRun(startedAt: now.addingTimeInterval(-150), endsAt: now.addingTimeInterval(450))))
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-undo", prepare: {
+                engine.debugSet(phase: .idle, undo: UndoInfo(run: run(18), recorded: true, focusedSeconds: 1080,
+                                                            expiresAt: now.addingTimeInterval(60)))
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "rating", prepare: { engine.debugSet(phase: .idle) }) {
+                AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10) { _ in })
+            },
+            Job(name: "break-over") {
+                AnyView(BreakOverView(subjectName: "Math", color: .blue, minutes: 50, onStart: {}, onLater: {}))
+            },
+            Job(name: "warning") {
+                AnyView(WarningView(appName: "WhatsApp", subtitle: "32 min left · Math", onGoBack: {}, onContinue: {}))
+            },
+            Job(name: "onboarding") { AnyView(env.inject(OnboardingView {})) },
+        ]
+        for section in StatsSection.allCases {
+            jobs.append(Job(name: "stats-\(section.rawValue)", size: CGSize(width: 1000, height: 760)) {
+                AnyView(env.inject(StatsView(initialSection: section)))
+            })
+        }
+        for tab in SettingsTab.allCases {
+            jobs.append(Job(name: "settings-\(tab.title.lowercased())") { AnyView(env.inject(tab.view.frame(width: 560))) })
+        }
+
+        // Menu bar icons, on a dark menu-bar-like strip next to a 16-pt reference square.
+        let strip = NSImage(size: NSSize(width: 110, height: 24))
+        strip.lockFocus()
+        NSColor(white: 0.2, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 110, height: 24).fill()
+        NSColor(white: 0.45, alpha: 1).setFill()
+        NSRect(x: 6, y: 4, width: 16, height: 16).frame()
+        for (i, image) in [StatusItemController.renderRing(fraction: nil, badge: false),
+                           StatusItemController.renderRing(fraction: 0.65, badge: false),
+                           StatusItemController.renderRing(fraction: nil, badge: true)].enumerated() {
+            let tinted = NSImage(size: image.size, flipped: false) { rect in
+                image.draw(in: rect)
+                NSColor.white.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: NSRect(x: 32 + CGFloat(i) * 26, y: 3, width: 18, height: 18))
+        }
+        strip.unlockFocus()
+        if let tiff = strip.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: directory.appending(path: "menubar-icons.png"))
+        }
+
+        var queue: [(Job, NSAppearance.Name)] = []
+        for job in jobs { for appearance in [NSAppearance.Name.aqua, .darkAqua] { queue.append((job, appearance)) } }
+        renderNext(queue[...], into: directory)
+    }
+
+    private static func renderNext(_ queue: ArraySlice<(Job, NSAppearance.Name)>, into directory: URL) {
+        guard let (job, appearanceName) = queue.first else {
+            print("Snapshots written to \(directory.path)")
+            exit(0)
+        }
+        job.prepare()
+        let host = NSHostingView(rootView: job.view().background(Color(nsColor: .windowBackgroundColor)))
+        let size = job.size ?? host.fittingSize
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -30_000, y: -30_000), size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearanceName)
+        window.contentView = host
+        window.orderFrontRegardless()
+        windows.append(window)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            if job.size == nil { window.setContentSize(host.fittingSize) }
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                let suffix = appearanceName == .darkAqua ? "dark" : "light"
+                let url = directory.appending(path: "\(job.name)-\(suffix).png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
+            window.orderOut(nil)
+            renderNext(queue.dropFirst(), into: directory)
+        }
+    }
+
+    /// About five months of realistic, deterministic history.
+    private static func seed(_ env: AppEnvironment) -> [UUID] {
+        let store = env.store
+        let ids = [("Math", SubjectColor.blue), ("English", .green), ("Coding", .purple),
+                   ("Physics", .orange), ("Organic Chemistry Revision", .pink)]
+            .compactMap { store.addSubject(name: $0.0, color: $0.1)?.id }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        var seed: UInt64 = 42
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(n))
+        }
+
+        func add(day: Date, hour: Int, minutes: Int, subject: UUID, rating: Int?, slips: Int, completed: Bool = true) {
+            let start = day.addingTimeInterval(Double(hour * 3600))
+            let focused = Double(minutes * 60)
+            let id = UUID()
+            let slipDrafts = (0..<slips).map { _ in
+                SlipDraft(at: start.addingTimeInterval(600), kind: .website, target: "reddit.com", continued: true)
+            }
+            store.record(FinishedSession(id: id, subjectID: subject, startedAt: start, endedAt: start.addingTimeInterval(focused),
+                                         plannedMinutes: completed ? minutes : 45, focusedSeconds: focused,
+                                         completed: completed, slips: slipDrafts))
+            if let rating { store.setRating(rating, sessionID: id) }
+        }
+
+        for offset in stride(from: 150, through: 1, by: -1) {
+            guard next(100) > 22, let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+            let count = 1 + next(5) + (offset < 30 ? 1 : 0)
+            for i in 0..<count {
+                add(day: day, hour: 9 + i * 1 + next(2), minutes: [25, 35, 45, 45][next(4)],
+                    subject: ids[next(ids.count - 1)], rating: next(6) == 0 ? nil : 2 + next(4), slips: next(5) == 0 ? 1 : 0)
+            }
+        }
+        add(day: today, hour: 8, minutes: 45, subject: ids[0], rating: 4, slips: 0)
+        add(day: today, hour: 9, minutes: 45, subject: ids[2], rating: 5, slips: 1)
+        add(day: today, hour: 10, minutes: 18, subject: ids[1], rating: 2, slips: 1, completed: false)
+        return ids
+    }
+}
+#endif

@@ -1,0 +1,133 @@
+import AppKit
+import SwiftUI
+
+/// Watches which app comes to the front. During an active focus session, a distracting app
+/// gets one calm reminder. After "Continue anyway" it isn't warned again that session.
+final class AppWatcher {
+    private let engine: SessionEngine
+    private let prefs: Preferences
+    private let store: HistoryStore
+    private let panel: WarningPanelController
+    private var lastCalmApp: NSRunningApplication?
+    private var observer: NSObjectProtocol?
+
+    init(engine: SessionEngine, prefs: Preferences, store: HistoryStore, panel: WarningPanelController) {
+        self.engine = engine
+        self.prefs = prefs
+        self.store = store
+        self.panel = panel
+        observer = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { self?.activated(app) }
+        }
+    }
+
+    private func activated(_ app: NSRunningApplication?) {
+        guard let app, let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier else { return }
+
+        guard prefs.isDistracting(bundleID: bundleID) else {
+            // Switched away by themselves: that counts as going back.
+            if let warned = panel.currentTarget {
+                engine.recordSlip(kind: .app, target: warned, continued: false)
+                panel.dismiss()
+            }
+            lastCalmApp = app
+            return
+        }
+
+        guard engine.isActivelyFocusing, !engine.hasContinued(bundleID), panel.currentTarget != bundleID,
+              let run = engine.focusRun else { return }
+
+        let name = prefs.distractingApps.first { $0.bundleID == bundleID }?.name ?? app.localizedName ?? "This app"
+        let subtitle = "\(Int((run.remaining(at: .now) / 60).rounded(.up))) min left · \(store.subjectName(run.subjectID))"
+        panel.show(target: bundleID, appName: name, subtitle: subtitle,
+                   onGoBack: { [weak self] in
+                       guard let self else { return }
+                       self.engine.recordSlip(kind: .app, target: bundleID, continued: false)
+                       if let calm = self.lastCalmApp, !calm.isTerminated {
+                           calm.activate()
+                       } else {
+                           app.hide()
+                       }
+                   },
+                   onContinue: { [weak self] in
+                       self?.engine.recordSlip(kind: .app, target: bundleID, continued: true)
+                       app.activate()
+                   })
+    }
+}
+
+final class WarningPanelController {
+    private var panel: FloatingPanel?
+    private(set) var currentTarget: String?
+
+    func show(target: String, appName: String, subtitle: String,
+              onGoBack: @escaping () -> Void, onContinue: @escaping () -> Void) {
+        panel?.orderOut(nil)
+        currentTarget = target
+        let view = WarningView(appName: appName, subtitle: subtitle,
+                               onGoBack: { [weak self] in self?.dismiss(); onGoBack() },
+                               onContinue: { [weak self] in self?.dismiss(); onContinue() })
+        let panel = FloatingPanel(rootView: view)
+        self.panel = panel
+        panel.present(at: .center)
+    }
+
+    func dismiss() {
+        currentTarget = nil
+        panel?.dismiss()
+        panel = nil
+    }
+}
+
+struct WarningView: View {
+    var appName: String
+    var subtitle: String
+    var onGoBack: () -> Void
+    var onContinue: () -> Void
+
+    var body: some View {
+        VStack(spacing: Spacing.l) {
+            Image(systemName: "hourglass")
+                .font(.system(size: 30, weight: .medium))
+                .foregroundStyle(Color.warningTint)
+                .symbolRenderingMode(.hierarchical)
+                .accessibilityHidden(true)
+
+            VStack(spacing: Spacing.xs) {
+                Text("You're in a focus session")
+                    .font(.title3.weight(.semibold))
+                Text(subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Text("\(appName) can wait until your break.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, Spacing.xs)
+            }
+            .multilineTextAlignment(.center)
+
+            HStack(spacing: Spacing.m) {
+                Button(action: onContinue) {
+                    Text("Continue Anyway").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .handCursor()
+                Button(action: onGoBack) {
+                    Text("Go Back").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .handCursor()
+                .keyboardShortcut(.defaultAction)
+            }
+            .controlSize(.large)
+        }
+        .padding(Spacing.xl)
+        .frame(width: 380)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .floatingPanelShadow()
+    }
+}

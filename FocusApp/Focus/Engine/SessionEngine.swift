@@ -1,0 +1,289 @@
+import AppKit
+import Observation
+
+/// The single source of truth for session state.
+///
+/// `idle → focusing ⇄ (paused) → onBreak → idle`, plus a pending rating and a short undo
+/// window after stopping early. Views only render this; every change goes through here.
+@Observable
+final class SessionEngine {
+    static let minimumSavedSeconds: Double = 60
+    static let undoWindow: TimeInterval = 5
+    static let overdueThreshold: TimeInterval = 60
+
+    private(set) var phase: EnginePhase = .idle
+    private(set) var pendingRating: PendingRating?
+    private(set) var undo: UndoInfo?
+
+    /// Break length in minutes, read when a break starts.
+    @ObservationIgnored var breakMinutes: () -> Int = { 10 }
+    @ObservationIgnored var onEvent: ((EngineEvent) -> Void)?
+    /// Called after every state change and on every timer tick (drives the menu bar).
+    @ObservationIgnored var onTick: (() -> Void)?
+
+    @ObservationIgnored private let clock: AppClock
+    @ObservationIgnored private let recorder: SessionRecorder
+    @ObservationIgnored private let notifier: EngineNotifying
+    @ObservationIgnored private let stateStore: EngineStateStoring
+    @ObservationIgnored private let autoTick: Bool
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var lastPersist = Date.distantPast
+    @ObservationIgnored private var recovering: (run: FocusRun, savedAt: Date)?
+
+    init(clock: AppClock, recorder: SessionRecorder, notifier: EngineNotifying,
+         stateStore: EngineStateStoring, autoTick: Bool = true) {
+        self.clock = clock
+        self.recorder = recorder
+        self.notifier = notifier
+        self.stateStore = stateStore
+        self.autoTick = autoTick
+    }
+
+    // MARK: - Derived state
+
+    var focusRun: FocusRun? {
+        if case .focusing(let run) = phase { return run }
+        return nil
+    }
+
+    var breakRun: BreakRun? {
+        if case .onBreak(let run) = phase { return run }
+        return nil
+    }
+
+    /// Focusing and not paused: the only state where distractions are warned about.
+    var isActivelyFocusing: Bool { focusRun.map { !$0.isPaused } ?? false }
+
+    func hasContinued(_ target: String) -> Bool {
+        focusRun?.continuedTargets.contains(target) ?? false
+    }
+
+    // MARK: - Actions
+
+    func startFocus(subjectID: UUID, minutes: Int) {
+        finalizeUndo()
+        let now = clock.now
+        let run = FocusRun(sessionID: UUID(), subjectID: subjectID,
+                           plannedSeconds: Double(max(1, minutes) * 60),
+                           startedAt: now, runningSince: now, accumulated: 0)
+        notifier.cancelAll()
+        phase = .focusing(run)
+        if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
+        changed()
+    }
+
+    func pause() {
+        guard var run = focusRun, !run.isPaused else { return }
+        run.accumulated = run.focused(at: clock.now)
+        run.runningSince = nil
+        phase = .focusing(run)
+        notifier.cancelAll()
+        changed()
+    }
+
+    func resume() {
+        guard var run = focusRun, run.isPaused else { return }
+        run.runningSince = clock.now
+        phase = .focusing(run)
+        if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
+        changed()
+    }
+
+    func togglePause() {
+        guard let run = focusRun else { return }
+        run.isPaused ? resume() : pause()
+    }
+
+    /// Stops early. Saved as incomplete (if at least a minute), undoable for 5 seconds.
+    func stop() {
+        guard let run = focusRun else { return }
+        finalizeUndo()
+        let now = clock.now
+        let focused = run.focused(at: now)
+        notifier.cancelAll()
+        let shouldRecord = focused >= Self.minimumSavedSeconds
+        if shouldRecord {
+            recorder.record(run.finished(endedAt: now, focused: focused, completed: false))
+        }
+        undo = UndoInfo(run: run, recorded: shouldRecord, focusedSeconds: focused,
+                        expiresAt: now.addingTimeInterval(Self.undoWindow))
+        phase = .idle
+        onEvent?(.stopped)
+        changed()
+    }
+
+    /// Restores the stopped session as if it had never been stopped.
+    func undoStop() {
+        guard let info = undo else { return }
+        undo = nil
+        if info.recorded { recorder.deleteSession(id: info.run.sessionID) }
+        phase = .focusing(info.run)
+        if let end = info.run.endsAt { notifier.scheduleFocusEnd(at: end, run: info.run) }
+        changed()
+        tick()
+    }
+
+    func skipBreak() {
+        guard breakRun != nil else { return }
+        notifier.cancelAll()
+        phase = .idle
+        changed()
+    }
+
+    /// `nil` skips rating.
+    func rate(_ rating: Int?) {
+        guard let pending = pendingRating else { return }
+        if let rating { recorder.setRating(min(5, max(1, rating)), sessionID: pending.sessionID) }
+        pendingRating = nil
+        changed()
+    }
+
+    func recordSlip(kind: SlipKind, target: String, continued: Bool) {
+        guard var run = focusRun else { return }
+        run.slips.append(SlipDraft(at: clock.now, kind: kind, target: target, continued: continued))
+        phase = .focusing(run)
+        changed()
+    }
+
+    // MARK: - Time
+
+    /// Checks for transitions. Driven by a timer, by wake-from-sleep, and directly by tests.
+    func tick() {
+        let now = clock.now
+        if let info = undo, now >= info.expiresAt { finalizeUndo() }
+
+        switch phase {
+        case .focusing(let run):
+            if !run.isPaused, run.remaining(at: now) <= 0 { completeFocus(run, now: now) }
+        case .onBreak(let breakRun):
+            if now >= breakRun.endsAt {
+                phase = .idle
+                onEvent?(.breakEnded(overdue: now.timeIntervalSince(breakRun.endsAt) > Self.overdueThreshold))
+                changed()
+            }
+        case .idle:
+            break
+        }
+
+        if focusRun != nil, now.timeIntervalSince(lastPersist) >= 15 { persistNow() }
+        onTick?()
+        updateTimer()
+    }
+
+    private func completeFocus(_ run: FocusRun, now: Date) {
+        let endedAt = run.endsAt ?? now
+        recorder.record(run.finished(endedAt: endedAt, focused: run.plannedSeconds, completed: true))
+        let pending = PendingRating(sessionID: run.sessionID, subjectID: run.subjectID,
+                                    focusedSeconds: run.plannedSeconds,
+                                    continuedSlips: run.slips.filter(\.continued).count,
+                                    completed: true)
+        let breakEnd = endedAt.addingTimeInterval(Double(max(1, breakMinutes()) * 60))
+        if breakEnd > now {
+            phase = .onBreak(BreakRun(startedAt: endedAt, endsAt: breakEnd))
+            notifier.scheduleBreakEnd(at: breakEnd)
+        } else {
+            phase = .idle
+        }
+        pendingRating = pending
+        onEvent?(.focusCompleted(pending))
+        changed()
+    }
+
+    private func finalizeUndo() {
+        guard let info = undo else { return }
+        undo = nil
+        guard info.recorded else { return }
+        let pending = PendingRating(sessionID: info.run.sessionID, subjectID: info.run.subjectID,
+                                    focusedSeconds: info.focusedSeconds,
+                                    continuedSlips: info.run.slips.filter(\.continued).count,
+                                    completed: false)
+        pendingRating = pending
+        onEvent?(.ratingRequested(pending))
+    }
+
+    private func changed() {
+        persistNow()
+        onTick?()
+        updateTimer()
+    }
+
+    private func updateTimer() {
+        guard autoTick else { return }
+        let needsTimer = phase != .idle || undo != nil
+        if needsTimer, timer == nil {
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+            timer.tolerance = 0.1
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        } else if !needsTimer, let timer {
+            timer.invalidate()
+            self.timer = nil
+        }
+    }
+
+    #if DEBUG
+    /// Snapshot mode only: jump straight to a state.
+    func debugSet(phase: EnginePhase, pendingRating: PendingRating? = nil, undo: UndoInfo? = nil) {
+        self.phase = phase
+        self.pendingRating = pendingRating
+        self.undo = undo
+    }
+    #endif
+
+    // MARK: - Persistence & recovery
+
+    func persistNow() {
+        lastPersist = clock.now
+        if phase == .idle, pendingRating == nil {
+            stateStore.save(nil)
+        } else {
+            stateStore.save(PersistedEngineState(phase: phase, pendingRating: pendingRating, savedAt: clock.now))
+        }
+    }
+
+    /// Restores state saved by a previous launch. Returns info when an interrupted focus
+    /// session needs the user's decision (`resolveRecovery`).
+    func restorePersistedState() -> RecoveryInfo? {
+        guard let state = stateStore.load() else { return nil }
+        pendingRating = state.pendingRating
+        switch state.phase {
+        case .idle:
+            changed()
+            return nil
+        case .onBreak(let breakRun):
+            if breakRun.endsAt > clock.now {
+                phase = .onBreak(breakRun)
+                notifier.scheduleBreakEnd(at: breakRun.endsAt)
+            }
+            changed()
+            return nil
+        case .focusing(let run):
+            recovering = (run, state.savedAt)
+            return RecoveryInfo(subjectID: run.subjectID, focusedSeconds: run.focused(at: state.savedAt),
+                                plannedSeconds: run.plannedSeconds)
+        }
+    }
+
+    /// Resume continues from where the app left off (time while it wasn't running isn't counted).
+    func resolveRecovery(resume: Bool) {
+        guard let (run, savedAt) = recovering else { return }
+        recovering = nil
+        let focused = run.focused(at: savedAt)
+        if resume {
+            var restored = run
+            restored.accumulated = focused
+            restored.runningSince = run.isPaused ? nil : clock.now
+            phase = .focusing(restored)
+            if let end = restored.endsAt { notifier.scheduleFocusEnd(at: end, run: restored) }
+        } else {
+            if focused >= Self.minimumSavedSeconds {
+                recorder.record(run.finished(endedAt: savedAt, focused: focused, completed: false))
+            }
+            phase = .idle
+        }
+        changed()
+        tick()
+    }
+}

@@ -1,0 +1,168 @@
+import Foundation
+
+nonisolated enum SlipKind: String, Codable, Sendable {
+    case app, website, youtubeShorts
+}
+
+nonisolated struct SlipDraft: Codable, Equatable, Sendable {
+    var id = UUID()
+    var at: Date
+    var kind: SlipKind
+    var target: String
+    var continued: Bool
+}
+
+/// A focus session in progress. Time is derived from dates, never from counting ticks,
+/// so it stays correct through sleep, App Nap and CPU load.
+nonisolated struct FocusRun: Codable, Equatable, Sendable {
+    var sessionID: UUID
+    var subjectID: UUID
+    var plannedSeconds: Double
+    var startedAt: Date
+    /// Start of the current running segment; `nil` while paused.
+    var runningSince: Date?
+    /// Focused seconds before the current segment.
+    var accumulated: Double
+    var slips: [SlipDraft] = []
+
+    var isPaused: Bool { runningSince == nil }
+    var plannedMinutes: Int { Int((plannedSeconds / 60).rounded()) }
+
+    func focused(at now: Date) -> Double {
+        let running = runningSince.map { max(0, now.timeIntervalSince($0)) } ?? 0
+        return min(plannedSeconds, accumulated + running)
+    }
+
+    func remaining(at now: Date) -> Double { max(0, plannedSeconds - focused(at: now)) }
+
+    func progress(at now: Date) -> Double {
+        plannedSeconds > 0 ? focused(at: now) / plannedSeconds : 0
+    }
+
+    /// When the session will end if it keeps running; `nil` while paused.
+    var endsAt: Date? { runningSince?.addingTimeInterval(plannedSeconds - accumulated) }
+
+    var continuedTargets: Set<String> { Set(slips.filter(\.continued).map(\.target)) }
+
+    func finished(endedAt: Date, focused: Double, completed: Bool) -> FinishedSession {
+        FinishedSession(id: sessionID, subjectID: subjectID, startedAt: startedAt, endedAt: endedAt,
+                        plannedMinutes: plannedMinutes, focusedSeconds: focused,
+                        completed: completed, slips: slips)
+    }
+}
+
+nonisolated struct BreakRun: Codable, Equatable, Sendable {
+    var startedAt: Date
+    var endsAt: Date
+
+    var duration: Double { endsAt.timeIntervalSince(startedAt) }
+    func remaining(at now: Date) -> Double { max(0, endsAt.timeIntervalSince(now)) }
+}
+
+nonisolated enum EnginePhase: Codable, Equatable, Sendable {
+    case idle
+    case focusing(FocusRun)
+    case onBreak(BreakRun)
+
+    /// Coarse kind, handy for animations.
+    var kind: Int {
+        switch self {
+        case .idle: 0
+        case .focusing: 1
+        case .onBreak: 2
+        }
+    }
+}
+
+nonisolated struct PendingRating: Codable, Equatable, Sendable {
+    var sessionID: UUID
+    var subjectID: UUID
+    var focusedSeconds: Double
+    var continuedSlips: Int
+    var completed: Bool
+}
+
+nonisolated struct UndoInfo: Equatable, Sendable {
+    var run: FocusRun
+    /// Whether the stopped session was saved (sessions under a minute aren't).
+    var recorded: Bool
+    var focusedSeconds: Double
+    var expiresAt: Date
+}
+
+nonisolated struct FinishedSession: Equatable, Sendable {
+    var id: UUID
+    var subjectID: UUID
+    var startedAt: Date
+    var endedAt: Date
+    var plannedMinutes: Int
+    var focusedSeconds: Double
+    var completed: Bool
+    var slips: [SlipDraft]
+}
+
+nonisolated struct PersistedEngineState: Codable, Equatable, Sendable {
+    var phase: EnginePhase
+    var pendingRating: PendingRating?
+    var savedAt: Date
+}
+
+nonisolated struct RecoveryInfo: Equatable, Sendable {
+    var subjectID: UUID
+    var focusedSeconds: Double
+    var plannedSeconds: Double
+}
+
+enum EngineEvent: Equatable {
+    case focusCompleted(PendingRating)
+    case ratingRequested(PendingRating)
+    case breakEnded(overdue: Bool)
+    case stopped
+}
+
+// MARK: - Dependencies (injected so tests can fake them)
+
+protocol AppClock: AnyObject {
+    var now: Date { get }
+}
+
+final class SystemClock: AppClock {
+    var now: Date { Date() }
+}
+
+protocol SessionRecorder: AnyObject {
+    func record(_ session: FinishedSession)
+    func deleteSession(id: UUID)
+    func setRating(_ rating: Int, sessionID: UUID)
+}
+
+protocol EngineNotifying: AnyObject {
+    func scheduleFocusEnd(at date: Date, run: FocusRun)
+    func scheduleBreakEnd(at date: Date)
+    func cancelAll()
+}
+
+protocol EngineStateStoring: AnyObject {
+    func load() -> PersistedEngineState?
+    func save(_ state: PersistedEngineState?)
+}
+
+final class DefaultsEngineStateStore: EngineStateStoring {
+    private let defaults: UserDefaults
+    private let key = "engine.state.v1"
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    func load() -> PersistedEngineState? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(PersistedEngineState.self, from: data)
+    }
+
+    func save(_ state: PersistedEngineState?) {
+        guard let state, let data = try? JSONEncoder().encode(state) else {
+            defaults.removeObject(forKey: key)
+            return
+        }
+        defaults.set(data, forKey: key)
+    }
+}

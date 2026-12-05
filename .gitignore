@@ -1,0 +1,61 @@
+# ─── Personal data: never commit ───────────────────────────────────────────
+# Your study history lives outside this folder, in
+# ~/Library/Application Support/Focus/ (Focus.store) and in macOS settings
+# (com.personal.Focus). These patterns are a safety net in case a copy ever
+# lands in the project.
+*.store
+*.store-shm
+*.store-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.plist.backup
+com.personal.Focus*.plist
+Focus History*.csv
+*.csv
+exports/
+backups/
+snapshots/
+Edge Extension/
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.p12
+*.key
+*.crx
+*.mobileprovision
+.claude/settings.local.json
+.claude/*.local.*
+
+# ─── Build output ──────────────────────────────────────────────────────────
+FocusApp/build/
+build/
+DerivedData/
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+
+# Xcode per-user state
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# ─── Tools and OS clutter ──────────────────────────────────────────────────
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+.AppleDouble
+.LSOverride
+# Finder's hidden "Icon\r" file (exact name, so folders like icons/ are kept)
+Icon[]
+._*
+.vscode/
+.idea/
+*.swp
+*~
+*.log

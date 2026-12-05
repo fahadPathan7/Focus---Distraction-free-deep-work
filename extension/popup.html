@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Focus</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0; width: 260px; padding: 16px;
+      font: 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .row { display: flex; align-items: center; gap: 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #8e8e93; flex: none; }
+    .dot.active { background: #007AFF; box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.18); }
+    .dot.idle { background: #34C759; }
+    h1 { margin: 0; font-size: 14px; font-weight: 600; }
+    p { margin: 6px 0 0 20px; color: GrayText; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="row"><span id="dot" class="dot"></span><h1 id="title">Checking…</h1></div>
+  <p id="detail"></p>
+  <script src="popup.js"></script>
+</body>
+</html>
