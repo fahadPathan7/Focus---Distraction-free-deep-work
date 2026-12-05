@@ -7,7 +7,7 @@ import Observation
 /// window after stopping early. Views only render this; every change goes through here.
 @Observable
 final class SessionEngine {
-    static let minimumSavedSeconds: Double = 60
+    static let minimumSavedSeconds: Double = 5 * 60
     static let undoWindow: TimeInterval = 5
     static let overdueThreshold: TimeInterval = 60
 
@@ -15,7 +15,7 @@ final class SessionEngine {
     private(set) var pendingRating: PendingRating?
     private(set) var undo: UndoInfo?
 
-    /// Break length in minutes, read when a break starts.
+    /// Break length in minutes, read when a break would start. 0 means no break.
     @ObservationIgnored var breakMinutes: () -> Int = { 10 }
     @ObservationIgnored var onEvent: ((EngineEvent) -> Void)?
     /// Called after every state change and on every timer tick (drives the menu bar).
@@ -94,7 +94,7 @@ final class SessionEngine {
         run.isPaused ? resume() : pause()
     }
 
-    /// Stops early. Saved as incomplete (if at least a minute), undoable for 5 seconds.
+    /// Stops early. Saved as incomplete (if at least 5 minutes), undoable for 5 seconds.
     func stop() {
         guard let run = focusRun else { return }
         finalizeUndo()
@@ -177,8 +177,9 @@ final class SessionEngine {
                                     focusedSeconds: run.plannedSeconds,
                                     continuedSlips: run.slips.filter(\.continued).count,
                                     completed: true)
-        let breakEnd = endedAt.addingTimeInterval(Double(max(1, breakMinutes()) * 60))
-        if breakEnd > now {
+        let minutes = max(0, breakMinutes())
+        let breakEnd = endedAt.addingTimeInterval(Double(minutes * 60))
+        if minutes > 0, breakEnd > now {
             phase = .onBreak(BreakRun(startedAt: endedAt, endsAt: breakEnd))
             notifier.scheduleBreakEnd(at: breakEnd)
         } else {

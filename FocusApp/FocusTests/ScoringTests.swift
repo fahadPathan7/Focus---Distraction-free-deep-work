@@ -4,36 +4,63 @@ import Testing
 
 @Suite("Scoring")
 struct ScoringTests {
-    @Test(arguments: [
-        (5, 0, 100), (4, 0, 80), (3, 1, 50), (1, 5, 0), (5, 2, 80),
-    ])
-    func sessionScore(rating: Int, slips: Int, expected: Int) {
-        #expect(Scoring.sessionScore(rating: rating, slips: slips) == expected)
-    }
-
-    @Test func unratedSessionIsNeutral() {
-        #expect(Scoring.sessionScore(rating: nil, slips: 0) == 60)
+    func sessions(_ list: [(Double, Int?)]) -> [ScoredSession] {
+        list.map { ScoredSession(seconds: $0.0 * 60, rating: $0.1) }
     }
 
     @Test func perfectDay() {
-        #expect(Scoring.dayScore(focusSeconds: 3 * 3600, goalSeconds: 3 * 3600, ratings: [5, 5], slips: 0) == 100)
+        let day = sessions(Array(repeating: (48, 5), count: 5)) // 4h
+        #expect(Scoring.dayScore(sessions: day, slips: 0) == 100)
     }
 
-    @Test func goalProgressIsCapped() {
-        #expect(Scoring.dayScore(focusSeconds: 10 * 3600, goalSeconds: 3600, ratings: [5], slips: 0) == 100)
+    @Test func longerSessionsScoreHigherForTheSameTime() {
+        #expect(Scoring.dayScore(sessions: sessions([(30, 5), (30, 5), (30, 4)]), slips: 0) == 66)
+        #expect(Scoring.dayScore(sessions: sessions([(40, 5), (40, 5), (10, 4)]), slips: 0) == 71)
     }
 
-    @Test func mixedDay() {
-        // 50% progress → 25, avg rating 3 → 18, 2 slips → 16.  Total 59.
-        #expect(Scoring.dayScore(focusSeconds: 5400, goalSeconds: 10800, ratings: [2, 4], slips: 2) == 59)
+    @Test(arguments: [(0, 10.0), (4, 6.0), (10, 0.0), (11, -3.0), (13, -9.0)])
+    func slipPoints(slips: Int, expected: Double) {
+        #expect(Scoring.dayBreakdown(sessions: sessions([(45, 5)]), slips: slips)?.distractionPoints == expected)
+    }
+
+    @Test func unratedSessionsCountAsThree() {
+        #expect(Scoring.dayBreakdown(sessions: sessions([(45, nil)]), slips: 0)?.ratingPoints == 18)
     }
 
     @Test func emptyDayScoresZero() {
-        #expect(Scoring.dayScore(focusSeconds: 0, goalSeconds: 10800, ratings: [], slips: 0) == 0)
+        #expect(Scoring.dayScore(sessions: [], slips: 0) == 0)
     }
 
     @Test func manySlipsNeverGoNegative() {
-        #expect(Scoring.dayScore(focusSeconds: 0, goalSeconds: 10800, ratings: [1], slips: 50) == 6)
+        #expect(Scoring.dayScore(sessions: sessions([(5, 1)]), slips: 60) == 0)
+    }
+
+    @Test func weekdayDefaultsAndSingleDayChangesKeepThePast() {
+        let calendar = Calendar.testing
+        func day(_ d: Int) -> Date { date(2026, 12, d, calendar: calendar) }
+        var history = GoalHistory(minutes: 120)
+        // Dec 5 2026 is a Saturday (weekday 7).
+        history.setDefault(300, weekday: 7, from: day(5), calendar: calendar)
+        #expect(history.minutes(on: day(5), calendar: calendar) == 300)
+        #expect(history.minutes(on: day(12), calendar: calendar) == 300)
+        #expect(history.minutes(on: date(2026, 11, 28, calendar: calendar), calendar: calendar) == 120)
+        #expect(history.minutes(on: day(6), calendar: calendar) == 120)
+
+        history.setTarget(30, on: day(6), calendar: calendar)
+        #expect(history.minutes(on: day(6), calendar: calendar) == 30)
+        #expect(history.minutes(on: day(13), calendar: calendar) == 120)
+        history.setTarget(120, on: day(6), calendar: calendar) // back to the usual
+        #expect(!history.isOverridden(day(6), calendar: calendar))
+    }
+
+    @Test func readsTheEarlierSingleTargetFormat() throws {
+        let old = Data(#"{"entries":{"0000-00-00":120,"2026-12-05":240}}"#.utf8)
+        let history = try JSONDecoder().decode(GoalHistory.self, from: old)
+        let calendar = Calendar.testing
+        #expect(history.minutes(on: date(2026, 12, 1, calendar: calendar), calendar: calendar) == 120)
+        #expect(history.minutes(on: date(2026, 12, 7, calendar: calendar), calendar: calendar) == 240)
+        let again = try JSONDecoder().decode(GoalHistory.self, from: JSONEncoder().encode(history))
+        #expect(again == history)
     }
 }
 
@@ -76,7 +103,7 @@ struct StatsTests {
         let days = calc.dayMap([snapshot(monday, minutes: 60, rating: 5)])
         let week = calc.interval(.weekOfYear, containing: monday)
         let summary = calc.summary(in: week, days: days, today: monday)
-        #expect(summary.score == 100)
+        #expect(summary.score == 70)
         #expect(summary.focusSeconds == 3600)
         #expect(summary.activeDays == 1)
     }
@@ -86,10 +113,21 @@ struct StatsTests {
         let firstUse = date(2026, 12, 10, 9, calendar: calendar)
         let days = calc.dayMap([snapshot(firstUse, minutes: 60, rating: 5)])
         let month = calc.interval(.month, containing: firstUse)
-        #expect(calc.summary(in: month, days: days, today: firstUse).score == 100)
+        #expect(calc.summary(in: month, days: days, today: firstUse).score == 70)
         // A missed day after starting still counts as zero.
         let nextDay = date(2026, 12, 11, 9, calendar: calendar)
-        #expect(calc.summary(in: month, days: days, today: nextDay).score == 50)
+        #expect(calc.summary(in: month, days: days, today: nextDay).score == 35)
+    }
+
+    @Test func perDayAveragesDivideByEveryCountedDay() {
+        let calc = StatsCalculator(calendar: calendar, goalSeconds: 3600)
+        let first = date(2026, 12, 1, 9, calendar: calendar)
+        let third = date(2026, 12, 3, 9, calendar: calendar)
+        let days = calc.dayMap([snapshot(first, minutes: 60, rating: 5), snapshot(third, minutes: 30, rating: 4)])
+        let summary = calc.summary(in: calc.interval(.month, containing: first), days: days, today: third)
+        #expect(summary.countedDays == 3)
+        #expect(summary.focusSecondsPerDay == 1800) // 90 min over 3 days
+        #expect(summary.ratingPerDay == 3) // (5 + 0 + 4) / 3
     }
 
     @Test func streakCountsConsecutiveGoalDays() {
@@ -185,7 +223,7 @@ struct PreferencesTests {
             let prefs = Preferences(defaults: defaults)
             #expect(prefs.focusPresets == [20, 30, 45, 50, 60])
             #expect(prefs.defaultSessionMinutes == 50)
-            #expect(prefs.breakPresets == [5, 10, 15])
+            #expect(prefs.breakPresets == [5, 10, 15, 20, 30])
             #expect(prefs.defaultBreakMinutes == 10)
             #expect(prefs.lastBreakMinutes == 10)
         }
@@ -214,7 +252,7 @@ struct PreferencesTests {
             let prefs = Preferences(defaults: defaults)
             #expect(prefs.lastSessionMinutes == 90)
             #expect(prefs.focusPresets == [15, 30, 45, 50, 90])
-            #expect(prefs.breakPresets == [5, 10, 30])
+            #expect(prefs.breakPresets == [5, 10, 30, 20, 30]) // three saved boxes gain 20 and 30
             #expect(prefs.defaultSessionMinutes == 50)
         }
     }
@@ -226,6 +264,13 @@ struct PreferencesTests {
             let prefs = Preferences(defaults: defaults)
             #expect(prefs.defaultSessionMinutes == 30)
             #expect(prefs.defaultBreakMinutes == 15)
+        }
+    }
+
+    @Test func noBreakChoiceSurvivesReload() throws {
+        try withDefaults { defaults in
+            Preferences(defaults: defaults).lastBreakMinutes = Preferences.noBreak
+            #expect(Preferences(defaults: defaults).lastBreakMinutes == Preferences.noBreak)
         }
     }
 

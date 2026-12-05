@@ -10,7 +10,10 @@ final class AppRouter {
     @ObservationIgnored var closePopover: () -> Void = {}
     @ObservationIgnored var revealExtension: () -> Void = {}
 
-    func quit() { NSApp.terminate(nil) }
+    @ObservationIgnored var confirmQuit: () -> Void = { NSApp.terminate(nil) }
+
+    /// Asks before quitting (see `AppEnvironment.askBeforeQuitting`).
+    func quit() { confirmQuit() }
 }
 
 /// Composition root: builds every service once and wires them together.
@@ -53,6 +56,7 @@ final class AppEnvironment {
         engine.breakMinutes = { prefs.lastBreakMinutes }
         chimes.isEnabled = { prefs.soundsOn }
         notifier.subjectName = { store.subjectName($0) }
+        notifier.hasBreak = { prefs.lastBreakMinutes != Preferences.noBreak }
         notifier.activate()
 
         let windows = WindowCoordinator(environment: self)
@@ -60,6 +64,7 @@ final class AppEnvironment {
         router.openStats = { [weak self] in self?.popover?.close(); windows.showStats() }
         router.openSettings = { [weak self] tab in self?.popover?.close(); windows.showSettings(tab: tab) }
         router.closePopover = { [weak self] in self?.popover?.close() }
+        router.confirmQuit = { [weak self] in self?.askBeforeQuitting() }
         router.revealExtension = { ExtensionInstaller.revealInFinder() }
 
         let popover = PopoverController(rootView: inject(PopoverRootView()))
@@ -107,7 +112,10 @@ final class AppEnvironment {
     func debugCheckSettingsWindow() {
         let tabs = SettingsTab.allCases + [.general]
         func visit(_ index: Int) {
-            guard index < tabs.count else { NSApp.terminate(nil); return }
+            guard index < tabs.count else {
+                checkStats(StatsSection.allCases[...])
+                return
+            }
             windows?.showSettings(tab: tabs[index])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 if let window = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
@@ -118,6 +126,32 @@ final class AppEnvironment {
             }
         }
         visit(0)
+    }
+    #endif
+
+    #if DEBUG
+    /// Opens Stats on each section and prints its size, window-button position and scroll areas.
+    private func checkStats(_ sections: ArraySlice<StatsSection>) {
+        guard let section = sections.first else { NSApp.terminate(nil); return }
+        windows?.debugDiscardStatsWindow()
+        windows?.showStats(section: section)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+            for window in NSApp.windows where window.isVisible && window.styleMask.contains(.miniaturizable) {
+                guard let close = window.standardWindowButton(.closeButton) else { continue }
+                let button = close.convert(close.bounds, to: nil)
+                var bottoms: [Int] = []
+                var queue = window.contentView.map { [$0] } ?? []
+                while let view = queue.popLast() {
+                    // A negative bottom means a scroll area is cut off by the window.
+                    if view is NSScrollView { bottoms.append(Int(view.convert(view.bounds, to: nil).minY)) }
+                    queue += view.subviews
+                }
+                print("CHECK Stats \(section.rawValue): size=\(Int(window.frame.width))x\(Int(window.frame.height)) "
+                      + "closeButton=(\(Int(button.minX)), \(Int(window.frame.height - button.maxY)) from top) "
+                      + "scrollBottoms=\(bottoms)")
+            }
+            checkStats(sections.dropFirst())
+        }
     }
     #endif
 
@@ -179,10 +213,30 @@ final class AppEnvironment {
         let subject = store.subject(subjectID)
         let minutes = prefs.lastSessionMinutes
         let engine = engine
+        let prefs = prefs
         breakOverPanel.show(subjectName: subject?.name ?? "Focus", color: subject?.color.color ?? .accentColor,
-                            minutes: minutes, below: ratingPanel.visibleWindow) {
+                            minutes: minutes, breakMinutes: prefs.lastBreakMinutes,
+                            focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
+                            below: ratingPanel.visibleWindow) { minutes, breakMinutes in
+            prefs.lastSessionMinutes = minutes
+            prefs.lastBreakMinutes = breakMinutes
             engine.startFocus(subjectID: subjectID, minutes: minutes)
         }
+    }
+
+    /// Quitting stops reminders and tracking, so a stray click shouldn't do it.
+    private func askBeforeQuitting() {
+        popover?.close()
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Quit Focus?"
+        alert.informativeText = engine.focusRun != nil
+            ? "A session is in progress. Distraction warnings stop, and the timer doesn't count while Focus is closed. You can resume when you open it again."
+            : "Reminders, distraction warnings and the menu bar timer stop until you open Focus again."
+        alert.addButton(withTitle: "Cancel") // First button: Return keeps the app running.
+        alert.addButton(withTitle: "Quit").hasDestructiveAction = true
+        NSApp.activate()
+        if alert.runModal() == .alertSecondButtonReturn { NSApp.terminate(nil) }
     }
 
     private func askAboutRecovery(_ info: RecoveryInfo) {

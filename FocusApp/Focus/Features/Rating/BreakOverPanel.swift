@@ -5,10 +5,13 @@ import SwiftUI
 final class BreakOverPanelController {
     private var panel: FloatingPanel?
 
-    func show(subjectName: String, color: Color, minutes: Int, below other: NSWindow?, onStart: @escaping () -> Void) {
+    func show(subjectName: String, color: Color, minutes: Int, breakMinutes: Int,
+              focusOptions: [Int], breakOptions: [Int], below other: NSWindow?,
+              onStart: @escaping (_ minutes: Int, _ breakMinutes: Int) -> Void) {
         panel?.orderOut(nil)
-        let view = BreakOverView(subjectName: subjectName, color: color, minutes: minutes,
-                                 onStart: { [weak self] in self?.dismiss(); onStart() },
+        let view = BreakOverView(subjectName: subjectName, color: color, focusOptions: focusOptions,
+                                 breakOptions: breakOptions, minutes: minutes, breakMinutes: breakMinutes,
+                                 onStart: { [weak self] minutes, rest in self?.dismiss(); onStart(minutes, rest) },
                                  onLater: { [weak self] in self?.dismiss() })
         let panel = FloatingPanel(rootView: view)
         self.panel = panel
@@ -25,9 +28,46 @@ final class BreakOverPanelController {
 struct BreakOverView: View {
     var subjectName: String
     var color: Color
-    var minutes: Int
-    var onStart: () -> Void
+    var focusOptions: [Int]
+    var breakOptions: [Int]
+    var onStart: (_ minutes: Int, _ breakMinutes: Int) -> Void
     var onLater: () -> Void
+
+    /// Both start as what you just used, so Return repeats the last session.
+    @State private var length: LengthSelection
+    @State private var rest: LengthSelection
+    private let lastMinutes: Int
+    private let lastBreak: Int
+
+    init(subjectName: String, color: Color, focusOptions: [Int], breakOptions: [Int],
+         minutes: Int, breakMinutes: Int,
+         onStart: @escaping (Int, Int) -> Void, onLater: @escaping () -> Void) {
+        self.subjectName = subjectName
+        self.color = color
+        // A custom length used last time gets its own button.
+        self.focusOptions = Preferences.menuOptions(focusOptions + [minutes])
+        self.breakOptions = breakMinutes == Preferences.noBreak
+            ? breakOptions : Preferences.menuOptions(breakOptions + [breakMinutes])
+        self.onStart = onStart
+        self.onLater = onLater
+        lastMinutes = minutes
+        lastBreak = breakMinutes
+        _length = State(initialValue: .preset(minutes))
+        _rest = State(initialValue: .preset(breakMinutes))
+    }
+
+    private var minutes: Int { if case .preset(let value) = length { value } else { lastMinutes } }
+    private var breakMinutes: Int { if case .preset(let value) = rest { value } else { lastBreak } }
+
+    private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+            content()
+        }
+    }
 
     var body: some View {
         VStack(spacing: Spacing.l) {
@@ -48,13 +88,22 @@ struct BreakOverView: View {
 
             HStack(spacing: 6) {
                 SubjectDot(color: color)
-                Text("\(subjectName) · \(minutes) min")
+                Text(subjectName)
                     .lineLimit(1)
             }
             .font(.callout.weight(.medium))
             .padding(.horizontal, Spacing.m)
             .padding(.vertical, 6)
             .background(Color.primary.opacity(0.06), in: Capsule())
+
+            row("Length") {
+                LengthPicker(selection: $length, presets: focusOptions, defaultMinutes: lastMinutes,
+                             showsCustom: false, defaultLabel: "last used")
+            }
+            row("Break after") {
+                LengthPicker(selection: $rest, presets: breakOptions, defaultMinutes: lastBreak,
+                             showsCustom: false, defaultLabel: "last used", showsNone: true)
+            }
 
             HStack(spacing: Spacing.s) {
                 Button(action: onLater) {
@@ -65,7 +114,7 @@ struct BreakOverView: View {
                 .help("Close (Esc)")
                 .handCursor()
 
-                Button(action: onStart) {
+                Button { onStart(minutes, breakMinutes) } label: {
                     Text("Start Focus").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)

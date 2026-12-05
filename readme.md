@@ -36,16 +36,16 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 ## 2. Requirements (decided)
 
 ### Sessions
-- When starting, the user **picks the length and the break** each time from rows of buttons in the popover: **Length** shows the five focus boxes (shortest first, duplicates once) + **Custom** (**15–90 min**); **Break** shows the three break boxes. The default box of each is selected whenever the popover opens. "Start Next Session" and the "Break's over" panel repeat the length and break you just used.
-- **Settings → General → Lengths:** five editable focus boxes (initially **20 / 30 / 45 / 50 / 60**, default **50**) and three break boxes (initially **5 / 10 / 15**, default **10**, range **5–30**). Click a box to make it the default; its ▲/▼ move it in **5-minute steps**, landing on multiples of 5 (47 → 50 → 55). The custom-length stepper uses the same steps.
+- When starting, the user **picks the length and the break** each time from rows of buttons in the popover: **Length** shows the five focus boxes (shortest first, duplicates once) + **Custom** (**15–90 min**); **Break** shows the five break boxes + **None** (for your last session: no break starts and no "Break's over" panel appears). The default box of each is selected whenever the popover opens. "Start Next Session" and the "Break's over" panel repeat the length and break you just used.
+- **Settings → General → Lengths:** five editable focus boxes (initially **20 / 30 / 45 / 50 / 60**, default **50**) and five break boxes (initially **5 / 10 / 15 / 20 / 30**, default **10**, range **5–30**). Click a box to make it the default; its ▲/▼ move it in **5-minute steps**, landing on multiples of 5 (47 → 50 → 55). The custom-length stepper uses the same steps.
 - The user **picks a subject** before starting (from their own editable list). The last subject is preselected.
-- **Stopping early is allowed freely** (one click, no confirmation). A 5-second **"Session stopped · Undo"** toast protects against misclicks. The session is saved as **incomplete**. Sessions under 1 minute aren't saved.
+- **Stopping early is allowed freely** (one click, no confirmation). A 5-second **"Session stopped · Undo"** toast protects against misclicks. The session is saved as **incomplete**. Sessions stopped before 5 minutes of focus aren't saved.
 - Pause/resume is available. Paused time is not counted as focus time.
 
 ### Breaks
 - **Gentle reminder**: notification + soft chime when a focus session ends and when the break ends, plus a floating panel each time (notifications are easy to miss):
   - Session end → the rating panel, headed "Session complete · your 10-min break has started".
-  - Break end → a "Break's over" panel showing the next subject and length (the ones you just used), with **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
+  - Break end → a "Break's over" panel showing the next subject, with **Length** and **Break after** buttons (preselected to what you just used), **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
 - The user starts the next session themselves. "Skip break" is available.
 
 ### After each session
@@ -71,22 +71,35 @@ Only during a focus session:
 - The menu bar popover shows a **progress ring** for today.
 
 ### Scoring ("how good am I doing")
-Based on **focus rating**, **total focus time**, and **distractions**.
+**Day score (0–100)**, the same yardstick every day:
 
-- **Session score (0–100)** = `rating × 20 − 10 × slips` (min 0). An unrated session counts its rating part as 60 (neutral).
-- **Day score (0–100)** =
-  - 50% × goal progress (focus minutes ÷ goal minutes, capped at 100%)
-  - 30% × average focus rating (as % of 5)
-  - 20% × distraction-free score (`100 − 10 × slips that day`, min 0)
+| Part | Points | Rule |
+|---|---|---|
+| Focus time | 40 | `40 × focus time ÷ 4 h`, at most 40 |
+| Rating | 30 | `30 × average rating ÷ 5`, weighted by session length; unrated = 3 |
+| Deep focus | 20 | `20 × typical session length ÷ 45 min`, weighted by length; each session capped at 45 min |
+| Distraction-free | 10 | `10 − 1 per slip`; beyond 10 slips, each extra slip takes 3 points off the total |
+
+- The total is kept within 0–100. A day without sessions scores 0.
 - **Week, month and year score** = average of the day scores. Days with no sessions count as 0, except days before you first used the app.
-- Focus minutes include incomplete sessions (time actually spent focusing).
+- Focus time includes incomplete sessions (time actually spent focusing).
 - A session belongs to the **day it started** (local time). Weeks start on the **system locale's first weekday**.
 
+### Daily target
+- A **flag** (met / not met), separate from the score.
+- Settings → General has a default for **each weekday** (30 min – 12 h, 30-minute steps). Today's target can be changed on its own from the menu bar popover or the Today tab.
+- Each day keeps its own target: changing a weekday default applies from today and never rewrites past days.
+- Hovering a day in Week, Month or Year shows its target, focus time, score and average rating.
+- **Streak:** consecutive days whose target was met. Today doesn't break it until the day is over.
+- **History colours:** green = target met, orange = studied but not met, grey = no study.
+
 ### Stats window
-- **Today:** focus time vs goal, sessions, average rating, slips, day score.
-- **Streak:** consecutive days the daily goal was met (current and best). Today doesn't break the streak until the day is over.
-- **Week and month charts:** focus hours per day (bars stacked by subject), average rating, slips.
-- **Yearly heatmap:** GitHub-style grid, darker = more focus hours.
+- A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
+- **Today:** focus time vs that day's target with a met / not met flag, sessions, average rating, slips, day score, and the score breakdown.
+- **Cards (week, month, year):** focus time, targets met, score, average rating.
+- **Week and month charts:** focus hours per day, coloured by target, with each day's target marked; average rating; subject breakdown.
+- **Focus per month (Year tab):** hovering a month shows per-day averages (focus time, score, rating: sum of the days ÷ number of days, from first use up to today, days off counting as zero) and targets met.
+- **Yearly heatmap:** GitHub-style grid, coloured by target; darker = more focus time.
 - **Records and reports:** best day, best week, longest streak; weekly summary "this week vs last week" (hours, score, slips, top subject).
 - **By subject:** hours per subject for the selected period.
 

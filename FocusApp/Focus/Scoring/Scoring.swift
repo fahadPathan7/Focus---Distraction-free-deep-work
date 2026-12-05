@@ -14,27 +14,132 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     let continuedSlips: Int
 }
 
-/// Score formulas. See readme §2 "Scoring".
+/// The part of a session the score needs.
+nonisolated struct ScoredSession: Hashable, Sendable {
+    var seconds: Double
+    var rating: Int?
+}
+
+/// Score formulas. See readme §2 "Scoring". The daily target is not part of the score.
 nonisolated enum Scoring {
-    /// Rating used for the rating part of the score when a session wasn't rated.
+    /// Rating used when a session wasn't rated.
     static let neutralRating = 3.0
+    /// Focus time that earns the full time points, the same every day.
+    static let fullDaySeconds: Double = 4 * 3600
+    /// Session length that earns the full deep-focus points.
+    static let deepSessionSeconds: Double = 45 * 60
+    static let freeSlips = 10
 
-    /// `rating × 20 − 10 × slips`, clamped to 0…100.
-    static func sessionScore(rating: Int?, slips: Int) -> Int {
-        let ratingPart = (rating.map(Double.init) ?? neutralRating) * 20
-        return clamp(Int((ratingPart - Double(10 * slips)).rounded()))
+    /// Up to 40 for focus time, 30 for rating, 20 for deep focus, 10 for staying distraction-free.
+    struct DayBreakdown: Equatable, Sendable {
+        var focusSeconds: Double
+        /// 1…5, longer sessions count more.
+        var averageRating: Double
+        /// Typical session length (each capped at 45 minutes), longer sessions count more.
+        var deepSeconds: Double
+        var slips: Int
+
+        var timePoints: Double { 40 * min(1, focusSeconds / Scoring.fullDaySeconds) }
+        var ratingPoints: Double { 30 * (averageRating / 5) }
+        var deepPoints: Double { 20 * min(1, deepSeconds / Scoring.deepSessionSeconds) }
+        /// 10, minus 1 per slip; beyond 10 slips each extra one costs 3 points of the total.
+        var distractionPoints: Double {
+            Double(slips <= Scoring.freeSlips ? Scoring.freeSlips - slips : -3 * (slips - Scoring.freeSlips))
+        }
+        var total: Int {
+            min(100, max(0, Int((timePoints + ratingPoints + deepPoints + distractionPoints).rounded())))
+        }
     }
 
-    /// 50% goal progress + 30% average rating + 20% distraction-free. A day without sessions scores 0.
-    static func dayScore(focusSeconds: Double, goalSeconds: Double, ratings: [Int?], slips: Int) -> Int {
-        guard !ratings.isEmpty else { return 0 }
-        let progress = goalSeconds > 0 ? min(1, focusSeconds / goalSeconds) : 1
-        let avgRating = ratings.map { $0.map(Double.init) ?? neutralRating }.reduce(0, +) / Double(ratings.count)
-        let distractionFree = Double(max(0, 100 - 10 * slips)) / 100
-        return clamp(Int((50 * progress + 30 * (avgRating / 5) + 20 * distractionFree).rounded()))
+    /// Nil for a day without sessions.
+    static func dayBreakdown(sessions: [ScoredSession], slips: Int) -> DayBreakdown? {
+        let total = sessions.map(\.seconds).reduce(0, +)
+        guard total > 0 else { return nil }
+        let rating = sessions.map { ($0.rating.map(Double.init) ?? neutralRating) * $0.seconds }.reduce(0, +) / total
+        let deep = sessions.map { min($0.seconds, deepSessionSeconds) * $0.seconds }.reduce(0, +) / total
+        return DayBreakdown(focusSeconds: total, averageRating: rating, deepSeconds: deep, slips: slips)
     }
 
-    private static func clamp(_ value: Int) -> Int { min(100, max(0, value)) }
+    /// A day without sessions scores 0.
+    static func dayScore(sessions: [ScoredSession], slips: Int) -> Int {
+        dayBreakdown(sessions: sessions, slips: slips)?.total ?? 0
+    }
+}
+
+/// Daily targets: a default for each weekday plus one-off changes for single dates.
+/// Weekday defaults are versioned by the day they changed, so editing them never rewrites the past.
+nonisolated struct GoalHistory: Codable, Hashable, Sendable {
+    static let range = 30...720
+    static let step = 30
+    private static let beginning = "0000-00-00"
+
+    /// "yyyy-MM-dd" → seven targets in minutes (index 0 = Sunday) from that day on.
+    private(set) var weekly: [String: [Int]]
+    /// "yyyy-MM-dd" → target for that date only.
+    private(set) var overrides: [String: Int] = [:]
+
+    /// `minutes` for every weekday, applying until the first change.
+    init(minutes: Int) { weekly = [Self.beginning: Array(repeating: minutes, count: 7)] }
+
+    private enum CodingKeys: String, CodingKey { case weekly, overrides, entries }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let weekly = try c.decodeIfPresent([String: [Int]].self, forKey: .weekly) {
+            self.weekly = weekly
+            overrides = try c.decodeIfPresent([String: Int].self, forKey: .overrides) ?? [:]
+        } else {
+            // Earlier format: one target for every day, "date → minutes".
+            let entries = try c.decode([String: Int].self, forKey: .entries)
+            weekly = entries.mapValues { Array(repeating: $0, count: 7) }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(weekly, forKey: .weekly)
+        try c.encode(overrides, forKey: .overrides)
+    }
+
+    static func key(_ date: Date, calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private func week(for key: String) -> [Int] {
+        let latest = weekly.keys.filter { $0 <= key }.max() ?? weekly.keys.min()
+        return latest.flatMap { weekly[$0] } ?? Array(repeating: 0, count: 7)
+    }
+
+    /// The weekday's default as of `date`. `weekday` is 1 (Sunday) … 7.
+    func defaultMinutes(weekday: Int, asOf date: Date, calendar: Calendar = .current) -> Int {
+        let week = week(for: Self.key(date, calendar: calendar))
+        return week.indices.contains(weekday - 1) ? week[weekday - 1] : 0
+    }
+
+    func minutes(on date: Date, calendar: Calendar = .current) -> Int {
+        overrides[Self.key(date, calendar: calendar)]
+            ?? defaultMinutes(weekday: calendar.component(.weekday, from: date), asOf: date, calendar: calendar)
+    }
+
+    func isOverridden(_ date: Date, calendar: Calendar = .current) -> Bool {
+        overrides[Self.key(date, calendar: calendar)] != nil
+    }
+
+    /// Changes a weekday's default from `date` on.
+    mutating func setDefault(_ minutes: Int, weekday: Int, from date: Date, calendar: Calendar = .current) {
+        let key = Self.key(date, calendar: calendar)
+        var week = week(for: key)
+        guard week.indices.contains(weekday - 1) else { return }
+        week[weekday - 1] = minutes
+        weekly[key] = week
+    }
+
+    /// Changes one date only. Setting it back to the weekday default removes the change.
+    mutating func setTarget(_ minutes: Int, on date: Date, calendar: Calendar = .current) {
+        let usual = defaultMinutes(weekday: calendar.component(.weekday, from: date), asOf: date, calendar: calendar)
+        overrides[Self.key(date, calendar: calendar)] = minutes == usual ? nil : minutes
+    }
 }
 
 /// Everything that happened on one calendar day.
@@ -44,14 +149,22 @@ nonisolated struct DayStats: Identifiable, Hashable, Sendable {
     var focusSeconds: Double = 0
     var sessionCount = 0
     var completedCount = 0
-    var ratings: [Int?] = []
+    var sessions: [ScoredSession] = []
+    var goalSeconds: Double = 0
     var slips = 0
     var bySubject: [UUID?: Double] = [:]
     var score = 0
 
-    var averageRating: Double? {
-        let rated = ratings.compactMap { $0 }
-        return rated.isEmpty ? nil : Double(rated.reduce(0, +)) / Double(rated.count)
+    var goalMet: Bool { goalSeconds > 0 ? focusSeconds >= goalSeconds : focusSeconds > 0 }
+
+    /// Rated sessions only, longer ones counting more.
+    var averageRating: Double? { Self.weightedRating(sessions) }
+
+    static func weightedRating(_ sessions: [ScoredSession]) -> Double? {
+        let rated = sessions.filter { $0.rating != nil }
+        let seconds = rated.map(\.seconds).reduce(0, +)
+        guard seconds > 0 else { return nil }
+        return rated.map { Double($0.rating ?? 0) * $0.seconds }.reduce(0, +) / seconds
     }
 }
 
@@ -62,6 +175,12 @@ nonisolated struct PeriodSummary: Hashable, Sendable {
     var score = 0
     var averageRating: Double?
     var activeDays = 0
+    var targetsMet = 0
+    /// Days the period is judged on (from first use up to today).
+    var countedDays = 0
+    /// Plain per-day means: sum over the counted days ÷ number of days (days off count as zero).
+    var focusSecondsPerDay: Double = 0
+    var ratingPerDay: Double?
     var bySubject: [UUID?: Double] = [:]
 }
 
@@ -74,25 +193,30 @@ nonisolated struct StreakInfo: Hashable, Sendable {
 nonisolated struct StatsCalculator: Sendable {
     let calendar: Calendar
     let goalSeconds: Double
+    /// Per-day targets; without it every day uses `goalSeconds`.
+    var goalHistory: GoalHistory? = nil
+
+    func goalSeconds(on day: Date) -> Double {
+        goalHistory.map { Double($0.minutes(on: day, calendar: calendar) * 60) } ?? goalSeconds
+    }
 
     /// Groups sessions by the local day they **started** on.
     func dayMap(_ snapshots: [SessionSnapshot]) -> [Date: DayStats] {
         var map: [Date: DayStats] = [:]
         for s in snapshots {
             let day = calendar.startOfDay(for: s.startedAt)
-            var stats = map[day] ?? DayStats(day: day)
+            var stats = map[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day))
             stats.focusSeconds += s.focusedSeconds
             stats.sessionCount += 1
             stats.completedCount += s.completed ? 1 : 0
-            stats.ratings.append(s.rating)
+            stats.sessions.append(ScoredSession(seconds: s.focusedSeconds, rating: s.rating))
             stats.slips += s.continuedSlips
             stats.bySubject[s.subjectID, default: 0] += s.focusedSeconds
             map[day] = stats
         }
         for (day, stats) in map {
             var scored = stats
-            scored.score = Scoring.dayScore(focusSeconds: stats.focusSeconds, goalSeconds: goalSeconds,
-                                            ratings: stats.ratings, slips: stats.slips)
+            scored.score = Scoring.dayScore(sessions: stats.sessions, slips: stats.slips)
             map[day] = scored
         }
         return map
@@ -103,7 +227,7 @@ nonisolated struct StatsCalculator: Sendable {
         var result: [DayStats] = []
         var day = calendar.startOfDay(for: interval.start)
         while day < interval.end {
-            result.append(days[day] ?? DayStats(day: day))
+            result.append(days[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day)))
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
         }
@@ -117,33 +241,42 @@ nonisolated struct StatsCalculator: Sendable {
         let firstDay = days.keys.min() ?? todayStart
         let all = series(in: interval, days: days)
         var summary = PeriodSummary()
-        var allRatings: [Int] = []
+        var allSessions: [ScoredSession] = []
         for d in all {
             summary.focusSeconds += d.focusSeconds
             summary.sessions += d.sessionCount
             summary.slips += d.slips
             summary.activeDays += d.sessionCount > 0 ? 1 : 0
-            allRatings += d.ratings.compactMap { $0 }
+            allSessions += d.sessions
             for (k, v) in d.bySubject { summary.bySubject[k, default: 0] += v }
         }
         let scoredDays = all.filter { $0.day <= todayStart && $0.day >= firstDay }
         if !scoredDays.isEmpty {
             summary.score = Int((Double(scoredDays.map(\.score).reduce(0, +)) / Double(scoredDays.count)).rounded())
         }
-        if !allRatings.isEmpty {
-            summary.averageRating = Double(allRatings.reduce(0, +)) / Double(allRatings.count)
+        summary.countedDays = scoredDays.count
+        if !scoredDays.isEmpty {
+            summary.focusSecondsPerDay = scoredDays.map(\.focusSeconds).reduce(0, +) / Double(scoredDays.count)
         }
+        // A day studied but never rated has no rating to add, so it isn't divided by either.
+        let ratingDays = scoredDays.filter { $0.sessionCount == 0 || $0.averageRating != nil }
+        if scoredDays.contains(where: { $0.averageRating != nil }) {
+            summary.ratingPerDay = ratingDays.map { $0.averageRating ?? 0 }.reduce(0, +) / Double(ratingDays.count)
+        }
+        summary.targetsMet = scoredDays.filter { $0.sessionCount > 0 && $0.goalMet }.count
+        summary.averageRating = DayStats.weightedRating(allSessions)
         return summary
     }
 
-    func goalMet(_ seconds: Double) -> Bool {
-        goalSeconds > 0 ? seconds >= goalSeconds : seconds > 0
+    func goalMet(_ seconds: Double, on day: Date) -> Bool {
+        let goal = goalSeconds(on: day)
+        return goal > 0 ? seconds >= goal : seconds > 0
     }
 
     /// Current streak counts back from today if today's goal is met, otherwise from yesterday
     /// (today doesn't break the streak until it's over).
     func streak(dayTotals: [Date: Double], today: Date) -> StreakInfo {
-        let metDays = Set(dayTotals.filter { goalMet($0.value) }.keys)
+        let metDays = Set(dayTotals.filter { goalMet($0.value, on: $0.key) }.keys)
         var info = StreakInfo()
         let todayStart = calendar.startOfDay(for: today)
 

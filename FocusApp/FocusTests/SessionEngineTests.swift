@@ -185,4 +185,24 @@ struct SessionEngineTests {
         let decoded = try JSONDecoder().decode(PersistedEngineState.self, from: data)
         #expect(decoded == h.store.state)
     }
+
+    @Test func noBreakGoesStraightToIdle() {
+        let h = EngineHarness(breakMinutes: 0)
+        h.engine.startFocus(subjectID: UUID(), minutes: 45)
+        h.clock.advance(45 * 60)
+        h.engine.tick()
+        #expect(h.engine.phase == .idle)
+        #expect(h.engine.pendingRating != nil)
+        #expect(!h.events.contains(.breakEnded(overdue: false)))
+    }
+
+    @Test(arguments: [(299.0, false), (300.0, true)])
+    func onlySessionsOfAtLeastFiveMinutesAreSaved(seconds: Double, saved: Bool) {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: UUID(), minutes: 45)
+        h.clock.advance(seconds)
+        h.engine.stop()
+        #expect(h.recorder.recorded.count == (saved ? 1 : 0))
+        #expect(h.engine.undo?.recorded == saved)
+    }
 }

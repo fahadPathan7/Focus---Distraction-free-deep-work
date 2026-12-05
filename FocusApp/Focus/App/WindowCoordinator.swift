@@ -16,17 +16,21 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     // MARK: - Stats
 
-    func showStats() {
+    static let statsSize = NSSize(width: 980, height: 700)
+
+    func showStats(section: StatsSection = .today) {
         if statsWindow == nil {
-            let host = NSHostingController(rootView: environment.inject(StatsView()))
+            let size = Self.statsSize
+            // No SwiftUI frame here: under the toolbar it would be added to the safe area and push the
+            // bottom of every page out of the window. The window's size alone fixes the layout.
+            let host = NSHostingController(rootView: environment.inject(StatsView(initialSection: section)))
+            host.sizingOptions = [] // Fixed size: switching sections must not resize the window.
             host.sceneBridgingOptions = [.toolbars, .title]
             let window = NSWindow(contentViewController: host)
             window.title = "Focus Stats"
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             window.toolbarStyle = .unified
-            window.setContentSize(NSSize(width: 960, height: 680))
-            window.contentMinSize = NSSize(width: 760, height: 560)
-            window.setFrameAutosaveName("FocusStatsWindow")
+            window.setContentSize(size)
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()
@@ -34,6 +38,14 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         }
         present(statsWindow)
     }
+
+    #if DEBUG
+    /// Closes and forgets the stats window, so a check can reopen it on another section.
+    func debugDiscardStatsWindow() {
+        statsWindow?.close()
+        statsWindow = nil
+    }
+    #endif
 
     // MARK: - Settings
 

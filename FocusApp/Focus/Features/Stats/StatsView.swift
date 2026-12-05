@@ -14,15 +14,18 @@ struct StatsView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            List(StatsSection.allCases, selection: Binding(
-                get: { model.section },
-                set: { if let section = $0 { model.section = section } }
-            )) { section in
-                Label(section.title, systemImage: section.systemImage)
-                    .tag(section)
-                    .handCursor()
+            // Own rows rather than a List, so the whole highlighted row is clickable with a hand cursor.
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(StatsSection.allCases) { section in
+                        SidebarRow(section: section, isSelected: model.section == section) {
+                            model.section = section
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+            .navigationSplitViewColumnWidth(190)
             .background(sectionShortcuts)
         } detail: {
             ScrollView {
@@ -36,8 +39,9 @@ struct StatsView: View {
             .toolbar { toolbar }
         }
         .environment(model)
-        .task(id: RefreshKey(revision: store.revision, goal: prefs.dailyGoalMinutes)) {
-            await model.refresh(snapshots: store.snapshots, goalSeconds: prefs.dailyGoalSeconds)
+        .task(id: RefreshKey(revision: store.revision, targets: prefs.goalHistory)) {
+            await model.refresh(snapshots: store.snapshots, goalSeconds: prefs.targetSeconds(),
+                                goalHistory: prefs.goalHistory)
         }
     }
 
@@ -56,6 +60,14 @@ struct StatsView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if !model.showsNavigation {
+            // An invisible item keeps the title bar the same height on every section,
+            // so the window's close / minimise buttons never jump.
+            ToolbarItem(placement: .primaryAction) {
+                Color.clear.frame(width: 1, height: 28).accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         if model.showsNavigation {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { model.move(-1) } label: { Label("Previous", systemImage: "chevron.left") }
@@ -90,7 +102,7 @@ struct StatsView: View {
 
     private struct RefreshKey: Hashable {
         var revision: Int
-        var goal: Int
+        var targets: GoalHistory
     }
 }
 
@@ -111,17 +123,52 @@ struct SectionHeader: View {
     }
 }
 
+private struct SidebarRow: View {
+    var section: StatsSection
+    var isSelected: Bool
+    var action: () -> Void
+
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: section.systemImage)
+                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                    .frame(width: 20)
+                Text(section.title)
+                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Spacing.s)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(isSelected ? Color.accentColor : Color.primary.opacity(hovered ? 0.07 : 0),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .handCursor()
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 struct SummaryCards: View {
     var summary: PeriodSummary
     var previous: PeriodSummary?
     var previousLabel: String
     var columns = 4
+    var showsTargets = false
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: columns),
                   spacing: Spacing.m) {
             StatCard(title: "Focus time", value: Fmt.duration(summary.focusSeconds), systemImage: "clock",
                      delta: previous.flatMap { Comparison.time(summary.focusSeconds, $0.focusSeconds, label: previousLabel) })
+            if showsTargets {
+                StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
+                         systemImage: "target", delta: nil)
+            }
             StatCard(title: "Score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
                      delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: previousLabel) })
             StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)

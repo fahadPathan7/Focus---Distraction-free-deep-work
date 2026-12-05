@@ -1,54 +1,42 @@
 import Charts
 import SwiftUI
 
-// MARK: - Daily bars (stacked by subject)
+// MARK: - Daily bars (coloured by target)
 
 struct DailyBarsChart: View {
-    @Environment(HistoryStore.self) private var store
     var series: [DayStats]
     var interval: DateInterval
-    var goalHours: Double
 
-    @State private var selected: Date?
+    /// The hovered day (settable so snapshots can show the tooltip).
+    @State var selected: Date? = nil
 
-    private struct Entry: Identifiable {
-        var id: String
-        var day: Date
-        var subject: String
-        var hours: Double
-    }
+    private static let tooltipWidth: CGFloat = 180
 
     var body: some View {
-        let entries = makeEntries()
-        let legend = legendItems
         Chart {
-            ForEach(entries) { entry in
-                BarMark(x: .value("Day", entry.day, unit: .day),
-                        y: .value("Hours", entry.hours))
-                    .foregroundStyle(by: .value("Subject", entry.subject))
+            ForEach(series.filter { $0.focusSeconds > 0 }) { day in
+                BarMark(x: .value("Day", day.day, unit: .day),
+                        y: .value("Hours", day.focusSeconds / 3600))
+                    .foregroundStyle(day.goalMet ? Color.targetMet : Color.targetMissed)
                     .cornerRadius(3)
-                    .opacity(selectedDay == nil || selectedDay == entry.day ? 1 : 0.45)
+                    .opacity(selectedDay == nil || selectedDay == day.day ? 1 : 0.45)
             }
-            if goalHours > 0 {
-                RuleMark(y: .value("Goal", goalHours))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    .foregroundStyle(.secondary)
-                    .annotation(position: .top, alignment: .leading) {
-                        Text("Goal").font(.caption2).foregroundStyle(.secondary)
-                    }
+            // Each day's own target.
+            ForEach(series.filter { $0.day <= .now && $0.goalSeconds > 0 }) { day in
+                RuleMark(xStart: .value("From", day.day.addingTimeInterval(2 * 3600)),
+                         xEnd: .value("To", day.day.addingTimeInterval(22 * 3600)),
+                         y: .value("Target", day.goalSeconds / 3600))
+                    .lineStyle(StrokeStyle(lineWidth: 2))
+                    .foregroundStyle(Color.primary.opacity(0.55))
             }
-            if let day = selectedDay, let stats = series.first(where: { $0.day == day }) {
+            if let day = selectedDay {
                 RuleMark(x: .value("Selected", day, unit: .day))
                     .foregroundStyle(Color.primary.opacity(0.08))
                     .lineStyle(StrokeStyle(lineWidth: 18))
                     .zIndex(-1)
-                    .annotation(position: .top, spacing: 4,
-                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        DayTooltip(stats: stats)
-                    }
             }
         }
-        .chartForegroundStyleScale(domain: legend.map(\.name), range: legend.map(\.color))
+        .chartOverlay { proxy in tooltip(proxy) }
         .chartXScale(domain: interval.start...interval.end)
         .chartXSelection(value: $selected)
         .chartYAxis {
@@ -66,38 +54,59 @@ struct DailyBarsChart: View {
                                centered: true)
             }
         }
-        .chartLegend(position: .bottom, alignment: .leading, spacing: Spacing.m)
         .frame(height: 240)
-        .accessibilityLabel("Focus hours per day")
+        .accessibilityLabel("Focus hours per day, coloured by whether the target was met")
+        .padding(.bottom, 22)
+        .overlay(alignment: .bottomLeading) { TargetLegend(showsLine: true) }
     }
 
     private var selectedDay: Date? {
         selected.map { Calendar.current.startOfDay(for: $0) }
     }
 
-    private func makeEntries() -> [Entry] {
-        series.flatMap { day in
-            day.bySubject.map { subjectID, seconds in
-                let name = store.legend(for: subjectID).name
-                return Entry(id: "\(day.day.timeIntervalSince1970)-\(subjectID?.uuidString ?? "none")",
-                             day: day.day, subject: name, hours: seconds / 3600)
+    /// Drawn above the bars, beside the hovered day so it never hides that day's bar.
+    private func tooltip(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            if let day = selectedDay, let stats = series.first(where: { $0.day == day }),
+               let anchor = proxy.plotFrame,
+               let next = Calendar.current.date(byAdding: .day, value: 1, to: day),
+               let start = proxy.position(forX: day), let end = proxy.position(forX: next) {
+                let plot = geometry[anchor]
+                let onRightHalf = (start + end) / 2 > plot.width / 2
+                let x = onRightHalf ? plot.minX + start - Self.tooltipWidth - 4 : plot.minX + end + 4
+                DayTooltip(stats: stats)
+                    .frame(width: Self.tooltipWidth)
+                    .offset(x: min(max(0, x), max(0, geometry.size.width - Self.tooltipWidth)), y: plot.minY)
+                    .allowsHitTesting(false)
             }
         }
-        .sorted { $0.subject < $1.subject }
+    }
+}
+
+struct TargetLegend: View {
+    var showsLine = false
+
+    var body: some View {
+        HStack(spacing: Spacing.m) {
+            item(Color.targetMet, "Target met")
+            item(Color.targetMissed, "Not met")
+            if showsLine {
+                HStack(spacing: 4) {
+                    Rectangle().fill(Color.primary.opacity(0.55)).frame(width: 12, height: 2)
+                    Text("Target")
+                }
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
     }
 
-    /// Every subject that appears, in a stable order, with its color.
-    private var legendItems: [(name: String, color: Color)] {
-        var seen = Set<String>()
-        var items: [(String, Color)] = []
-        let ids = Set(series.flatMap { $0.bySubject.keys })
-        let ordered = store.subjects.map(\.id).filter { ids.contains($0) }.map { Optional($0) }
-            + (ids.contains(nil) ? [nil] : [])
-        for id in ordered {
-            let item = store.legend(for: id)
-            if seen.insert(item.name).inserted { items.append(item) }
+    private func item(_ color: Color, _ title: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 9, height: 9)
+            Text(title)
         }
-        return items.isEmpty ? [("No sessions", .gray)] : items
     }
 }
 
@@ -105,12 +114,28 @@ struct DayTooltip: View {
     @Environment(HistoryStore.self) private var store
     var stats: DayStats
 
+    private func line(_ title: String, _ value: String) -> some View {
+        HStack(spacing: Spacing.m) {
+            Text(title).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit()
+        }
+        .font(.caption)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(stats.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                 .font(.caption.weight(.semibold))
-            Text("\(Fmt.duration(stats.focusSeconds)) · score \(stats.score)")
-                .font(.caption.monospacedDigit())
+            line("Target", Fmt.duration(stats.goalSeconds))
+            line("Focus", Fmt.duration(stats.focusSeconds))
+            if stats.sessionCount > 0 {
+                line("Score", "\(stats.score)")
+                line("Avg rating", Fmt.rating(stats.averageRating))
+                Text(stats.goalMet ? "Target met" : "Target not met")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(stats.goalMet ? Color.targetMet : Color.targetMissed)
+            }
             ForEach(stats.bySubject.sorted { $0.value > $1.value }, id: \.key) { id, seconds in
                 let legend = store.legend(for: id)
                 HStack(spacing: 4) {
@@ -120,6 +145,8 @@ struct DayTooltip: View {
             }
         }
         .padding(Spacing.s)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
@@ -166,6 +193,15 @@ struct RatingChart: View {
 
 struct MonthlyChart: View {
     var months: [(month: Date, seconds: Double)]
+    var summary: (Date) -> PeriodSummary
+    /// The hovered month.
+    @State var selected: Date? = nil
+
+    private static let tooltipWidth: CGFloat = 170
+
+    private var selectedMonth: Date? {
+        selected.flatMap { Calendar.current.dateInterval(of: .month, for: $0)?.start }
+    }
 
     var body: some View {
         Chart {
@@ -174,8 +210,11 @@ struct MonthlyChart: View {
                         y: .value("Hours", item.seconds / 3600))
                     .foregroundStyle(Color.focusTint.gradient)
                     .cornerRadius(4)
+                    .opacity(selectedMonth == nil || selectedMonth == item.month ? 1 : 0.45)
             }
         }
+        .chartXSelection(value: $selected)
+        .chartOverlay { proxy in tooltip(proxy) }
         .chartXAxis {
             AxisMarks(values: .stride(by: .month)) { _ in
                 AxisValueLabel(format: .dateTime.month(.narrow), centered: true)
@@ -192,15 +231,57 @@ struct MonthlyChart: View {
         .frame(height: 180)
         .accessibilityLabel("Focus hours per month")
     }
+
+    /// Beside the hovered month, drawn above the bars.
+    private func tooltip(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            if let month = selectedMonth, let item = months.first(where: { $0.month == month }),
+               let anchor = proxy.plotFrame,
+               let next = Calendar.current.date(byAdding: .month, value: 1, to: month),
+               let start = proxy.position(forX: month), let end = proxy.position(forX: next) {
+                let plot = geometry[anchor]
+                let onRightHalf = (start + end) / 2 > plot.width / 2
+                let x = onRightHalf ? plot.minX + start - Self.tooltipWidth - 4 : plot.minX + end + 4
+                let totals = summary(month)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(month.formatted(.dateTime.month(.wide).year())).font(.caption.weight(.semibold))
+                    if totals.sessions > 0 {
+                        line("Avg focus", "\(Fmt.duration(totals.focusSecondsPerDay)) / day")
+                        line("Avg score", "\(totals.score)")
+                        line("Avg rating", Fmt.rating(totals.ratingPerDay))
+                        line("Targets met", "\(totals.targetsMet) of \(totals.countedDays)")
+                    } else {
+                        line("Focus", Fmt.duration(item.seconds))
+                    }
+                }
+                .padding(Spacing.s)
+                .frame(width: Self.tooltipWidth)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .offset(x: min(max(0, x), max(0, geometry.size.width - Self.tooltipWidth)), y: plot.minY)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func line(_ title: String, _ value: String) -> some View {
+        HStack(spacing: Spacing.m) {
+            Text(title).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit()
+        }
+        .font(.caption)
+    }
 }
 
 // MARK: - Year heatmap
 
-/// GitHub-style grid: one column per week, darker = closer to the daily goal.
+/// GitHub-style grid: green = target met, orange = not met, darker = more focus time.
 struct HeatmapView: View {
     var year: DateInterval
     var days: [Date: DayStats]
-    var goalSeconds: Double
+    var targetSeconds: (Date) -> Double
     var calendar = Calendar.current
 
     @State private var width: CGFloat = 700
@@ -268,7 +349,7 @@ struct HeatmapView: View {
             let isToday = calendar.isDateInToday(date)
             let isFuture = date > .now
             shape
-                .fill(fill(for: stats?.focusSeconds ?? 0, future: isFuture))
+                .fill(fill(for: stats?.focusSeconds ?? 0, met: stats?.goalMet ?? false, future: isFuture))
                 .overlay(shape.strokeBorder(isToday ? Color.primary.opacity(0.8) : .clear, lineWidth: 1.5))
                 .frame(width: size, height: size)
                 .onHover { inside in
@@ -282,17 +363,16 @@ struct HeatmapView: View {
         }
     }
 
-    private func fill(for seconds: Double, future: Bool) -> Color {
+    private func fill(for seconds: Double, met: Bool, future: Bool) -> Color {
         if future { return Color.primary.opacity(0.03) }
         guard seconds > 0 else { return Color.primary.opacity(0.07) }
-        let ratio = goalSeconds > 0 ? seconds / goalSeconds : 1
-        let opacity: Double = switch ratio {
-        case ..<0.25: 0.28
-        case ..<0.5: 0.48
-        case ..<1: 0.72
+        let opacity: Double = switch seconds / 3600 {
+        case ..<1: 0.4
+        case ..<2: 0.6
+        case ..<3: 0.8
         default: 1
         }
-        return Color.focusTint.opacity(opacity)
+        return (met ? Color.targetMet : Color.targetMissed).opacity(opacity)
     }
 
     private func weekdayLabels(cell: CGFloat) -> some View {
@@ -329,17 +409,10 @@ struct HeatmapView: View {
     }
 
     private func legend(cell: CGFloat) -> some View {
-        HStack(spacing: 4) {
+        HStack {
             Spacer()
-            Text("Less").font(.caption2).foregroundStyle(.secondary)
-            ForEach([0.0, 0.2, 0.4, 0.8, 1.2], id: \.self) { ratio in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(fill(for: ratio * max(goalSeconds, 1), future: false))
-                    .frame(width: cell, height: cell)
-            }
-            Text("Goal met").font(.caption2).foregroundStyle(.secondary)
+            TargetLegend()
         }
-        .accessibilityHidden(true)
     }
 
     private var hoverText: String {
@@ -349,8 +422,10 @@ struct HeatmapView: View {
 
     private func description(for date: Date) -> String {
         let label = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        guard let stats = days[date], stats.focusSeconds > 0 else { return "\(label) · no focus" }
-        return "\(label) · \(Fmt.duration(stats.focusSeconds)) · score \(stats.score)"
+        let target = "target \(Fmt.duration(targetSeconds(date)))"
+        guard let stats = days[date], stats.focusSeconds > 0 else { return "\(label) · \(target) · no focus" }
+        return "\(label) · \(target) (\(stats.goalMet ? "met" : "not met")) · \(Fmt.duration(stats.focusSeconds))"
+            + " · score \(stats.score) · rating \(Fmt.rating(stats.averageRating))"
     }
 }
 

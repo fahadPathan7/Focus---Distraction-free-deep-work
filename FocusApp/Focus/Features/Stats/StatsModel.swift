@@ -45,20 +45,24 @@ final class StatsModel {
 
     private(set) var days: [Date: DayStats] = [:]
     private(set) var goalSeconds: Double = 0
+    private(set) var goalHistory: GoalHistory?
     private(set) var isLoaded = false
 
     let calendar = Calendar.current
 
-    var calculator: StatsCalculator { StatsCalculator(calendar: calendar, goalSeconds: goalSeconds) }
+    var calculator: StatsCalculator {
+        StatsCalculator(calendar: calendar, goalSeconds: goalSeconds, goalHistory: goalHistory)
+    }
 
     /// Aggregates off the main thread.
-    func refresh(snapshots: [SessionSnapshot], goalSeconds: Double) async {
-        let calculator = StatsCalculator(calendar: calendar, goalSeconds: goalSeconds)
+    func refresh(snapshots: [SessionSnapshot], goalSeconds: Double, goalHistory: GoalHistory) async {
+        let calculator = StatsCalculator(calendar: calendar, goalSeconds: goalSeconds, goalHistory: goalHistory)
         let computed = await Task.detached(priority: .userInitiated) {
             calculator.dayMap(snapshots)
         }.value
         days = computed
         self.goalSeconds = goalSeconds
+        self.goalHistory = goalHistory
         isLoaded = true
     }
 

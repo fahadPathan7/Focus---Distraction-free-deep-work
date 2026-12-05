@@ -60,10 +60,30 @@ enum SnapshotRunner {
                 AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10) { _ in })
             },
             Job(name: "break-over") {
-                AnyView(BreakOverView(subjectName: "Math", color: .blue, minutes: 50, onStart: {}, onLater: {}))
+                AnyView(BreakOverView(subjectName: "Math", color: .blue, focusOptions: [20, 30, 45, 50, 60], breakOptions: [5, 10, 15, 20, 30],
+                                      minutes: 50, breakMinutes: 10, onStart: { _, _ in }, onLater: {}))
             },
             Job(name: "warning") {
                 AnyView(WarningView(appName: "WhatsApp", subtitle: "32 min left · Math", onGoBack: {}, onContinue: {}))
+            },
+            Job(name: "chart-tooltip", size: CGSize(width: 700, height: 300)) {
+                let calc = StatsCalculator(calendar: .current, goalSeconds: 3 * 3600)
+                let week = calc.interval(.weekOfYear, containing: .now)
+                let series = calc.series(in: week, days: calc.dayMap(env.store.snapshots))
+                return AnyView(env.inject(DailyBarsChart(series: series, interval: week, selected: .now).padding()))
+            },
+            Job(name: "month-tooltip", size: CGSize(width: 700, height: 240)) {
+                let calc = StatsCalculator(calendar: .current, goalSeconds: 3 * 3600)
+                let days = calc.dayMap(env.store.snapshots)
+                let year = calc.interval(.year, containing: .now)
+                let months = (0..<12).compactMap { Calendar.current.date(byAdding: .month, value: $0, to: year.start) }
+                    .map { month in
+                        (month: month, seconds: calc.series(in: calc.interval(.month, containing: month), days: days)
+                            .map(\.focusSeconds).reduce(0, +))
+                    }
+                return AnyView(MonthlyChart(months: months, summary: {
+                    calc.summary(in: calc.interval(.month, containing: $0), days: days, today: .now)
+                }, selected: .now).padding())
             },
             Job(name: "onboarding") { AnyView(env.inject(OnboardingView {})) },
         ]

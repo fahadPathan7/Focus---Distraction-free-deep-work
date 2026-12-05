@@ -84,7 +84,7 @@ nonisolated struct PendingRating: Codable, Equatable, Sendable {
 
 nonisolated struct UndoInfo: Equatable, Sendable {
     var run: FocusRun
-    /// Whether the stopped session was saved (sessions under a minute aren't).
+    /// Whether the stopped session was saved (sessions under 5 minutes aren't).
     var recorded: Bool
     var focusedSeconds: Double
     var expiresAt: Date

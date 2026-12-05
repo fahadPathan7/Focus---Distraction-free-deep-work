@@ -42,7 +42,8 @@ struct IdleView: View {
                 LengthPicker(selection: $breakLength,
                              presets: Preferences.menuOptions(prefs.breakPresets),
                              defaultMinutes: prefs.defaultBreakMinutes,
-                             showsCustom: false)
+                             showsCustom: false,
+                             showsNone: true)
             }
 
             Button(action: start) {
@@ -75,7 +76,7 @@ struct IdleView: View {
             if case .preset(let value) = length, !presets.contains(value) { length = .preset(prefs.defaultSessionMinutes) }
         }
         .onChange(of: prefs.breakPresets) { _, presets in
-            if case .preset(let value) = breakLength, !presets.contains(value) { breakLength = .preset(prefs.defaultBreakMinutes) }
+            if case .preset(let value) = breakLength, value != Preferences.noBreak, !presets.contains(value) { breakLength = .preset(prefs.defaultBreakMinutes) }
         }
     }
 
@@ -136,13 +137,21 @@ struct LengthPicker: View {
     var presets: [Int]
     var defaultMinutes: Int
     var showsCustom = true
+    var defaultLabel = "your default"
+    /// Adds a "None" button (`Preferences.noBreak`), for a session with no break after it.
+    var showsNone = false
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(presets, id: \.self) { value in
                 option(.preset(value), title: "\(value)", flexible: true)
-                    .help(value == defaultMinutes ? "\(value) minutes (your default)" : "\(value) minutes")
-                    .accessibilityLabel(value == defaultMinutes ? "\(value) minutes, default" : "\(value) minutes")
+                    .help(value == defaultMinutes ? "\(value) minutes (\(defaultLabel))" : "\(value) minutes")
+                    .accessibilityLabel(value == defaultMinutes ? "\(value) minutes, \(defaultLabel)" : "\(value) minutes")
+            }
+            if showsNone {
+                option(.preset(Preferences.noBreak), title: "None", flexible: true)
+                    .help("No break: use this for your last session")
+                    .accessibilityLabel("No break")
             }
             if showsCustom {
                 option(.custom, title: "Custom", flexible: false)

@@ -53,6 +53,8 @@ extension Color {
     static let focusTint = Color.accentColor
     static let breakTint = Color.green
     static let warningTint = Color.orange
+    static let targetMet = Color.green
+    static let targetMissed = Color.orange
 }
 
 /// Formatting helpers shared by every screen.

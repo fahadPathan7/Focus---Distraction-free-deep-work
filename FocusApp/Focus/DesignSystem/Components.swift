@@ -75,13 +75,16 @@ struct StatCard: View {
                 .minimumScaleFactor(0.7)
             if let delta {
                 Text(delta.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .help(delta.text)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(delta.isPositive ? Color.green : Color.secondary)
             } else {
                 Text(" ").font(.caption).accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card()
         .accessibilityElement(children: .combine)
     }
@@ -181,5 +184,21 @@ extension Binding where Value == Int {
             let old = wrappedValue
             wrappedValue = Preferences.stepped(old, by: new - old, in: range)
         })
+    }
+}
+
+/// "Today's target" with −/+ in 30-minute steps. Changes today only.
+struct TodayTargetStepper: View {
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        Stepper("Today's target",
+                value: Binding(get: { prefs.targetMinutes() }, set: { prefs.setTodayTarget($0) }),
+                in: GoalHistory.range, step: GoalHistory.step)
+            .labelsHidden()
+            .controlSize(.small)
+            .handCursor()
+            .help("Change today's target only (weekly defaults are in Settings)")
+            .accessibilityValue(Fmt.duration(prefs.targetSeconds()))
     }
 }

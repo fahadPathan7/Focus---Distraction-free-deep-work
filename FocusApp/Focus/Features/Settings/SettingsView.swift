@@ -17,7 +17,7 @@ enum SettingsTab: CaseIterable {
     /// Fixed content height per tab, so the window can animate to it before the tab draws.
     var height: CGFloat {
         switch self {
-        case .general: 680
+        case .general: 770
         case .subjects: 460
         case .distractions: 580
         case .data: 300
@@ -152,6 +152,50 @@ private struct LengthBox: View {
     }
 }
 
+/// Seven boxes, one per weekday, in the system's week order.
+struct WeekTargets: View {
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        let calendar = Calendar.current
+        let today = calendar.component(.weekday, from: .now)
+        let order = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 }
+        HStack(spacing: 6) {
+            ForEach(order, id: \.self) { weekday in
+                box(weekday, name: calendar.shortWeekdaySymbols[weekday - 1], isToday: weekday == today)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.xs)
+    }
+
+    private func box(_ weekday: Int, name: String, isToday: Bool) -> some View {
+        let minutes = prefs.weekdayTarget(weekday)
+        return VStack(spacing: 4) {
+            Text(name)
+                .font(.caption.weight(isToday ? .bold : .medium))
+                .foregroundStyle(isToday ? Color.focusTint : .secondary)
+            Text(Fmt.duration(Double(minutes * 60)))
+                .font(.system(.callout, design: .rounded, weight: .semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Stepper("\(name) target",
+                    value: Binding(get: { prefs.weekdayTarget(weekday) },
+                                   set: { prefs.setWeekdayTarget($0, weekday: weekday) }),
+                    in: GoalHistory.range, step: GoalHistory.step)
+                .labelsHidden()
+                .controlSize(.small)
+                .handCursor()
+        }
+        .frame(width: 62)
+        .padding(.vertical, 6)
+        .background(isToday ? Color.focusTint.opacity(0.12) : Color.primary.opacity(0.05),
+                    in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(name), \(Fmt.duration(Double(minutes * 60)))")
+    }
+}
+
 // MARK: - General
 
 struct GeneralSettingsView: View {
@@ -161,10 +205,16 @@ struct GeneralSettingsView: View {
     var body: some View {
         @Bindable var prefs = prefs
         Form {
-            Section("Goals") {
-                Stepper(value: goalHours, in: 0.5...12, step: 0.5) {
-                    LabeledContent("Daily goal", value: Fmt.duration(prefs.dailyGoalSeconds))
-                }
+            Section {
+                WeekTargets()
+            } header: {
+                Text("Daily targets")
+            } footer: {
+                Text("Your usual target for each weekday. Changes apply from today. To change only today, "
+                     + "use the arrows next to Today in the menu.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section {
@@ -210,11 +260,6 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var goalHours: Binding<Double> {
-        Binding(get: { Double(prefs.dailyGoalMinutes) / 60 },
-                set: { prefs.dailyGoalMinutes = Int(($0 * 60).rounded()) })
     }
 
     private func applyHotKey() {
@@ -322,6 +367,7 @@ private struct SubjectRow: View {
     var index: Int
     var count: Int
     @State private var name = ""
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         HStack(spacing: Spacing.s) {
@@ -353,8 +399,16 @@ private struct SubjectRow: View {
                 .labelsHidden()
                 .multilineTextAlignment(.leading)
                 .textFieldStyle(.plain)
-                .onSubmit { store.rename(subject.id, to: name) }
-                .help("Click to rename, then press Return")
+                .focused($nameFocused)
+                // Saved as you type, so clicking away or closing the window never loses a rename.
+                .onChange(of: name) { _, new in
+                    if new != subject.name { store.rename(subject.id, to: new) }
+                }
+                // Leaving the field shows what was saved (trimmed; an empty name keeps the previous one).
+                .onChange(of: nameFocused) { _, focused in
+                    if !focused { name = store.subject(subject.id)?.name ?? name }
+                }
+                .help("Click to rename")
 
             HStack(spacing: 2) {
                 Button {

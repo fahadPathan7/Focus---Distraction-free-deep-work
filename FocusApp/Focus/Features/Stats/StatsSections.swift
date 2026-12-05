@@ -14,20 +14,33 @@ struct TodayStatsView: View {
             .filter { interval.contains($0.startedAt) }
             .sorted { $0.startedAt > $1.startedAt }
 
+        let goal = model.calculator.goalSeconds(on: interval.start)
+        let met = sessions.isEmpty ? false : model.calculator.goalMet(summary.focusSeconds, on: interval.start)
+
         VStack(alignment: .leading, spacing: Spacing.xl) {
             HStack(spacing: Spacing.xl) {
+              VStack(spacing: Spacing.m) {
                 ZStack {
-                    ProgressRing(progress: model.goalSeconds > 0 ? summary.focusSeconds / model.goalSeconds : 0,
+                    ProgressRing(progress: goal > 0 ? summary.focusSeconds / goal : 0,
                                  lineWidth: 10)
                     VStack(spacing: 2) {
                         Text(Fmt.duration(summary.focusSeconds))
                             .font(.system(.title, design: .rounded, weight: .semibold).monospacedDigit())
-                        Text("of \(Fmt.duration(model.goalSeconds))")
+                        Text("of \(Fmt.duration(goal))")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: 150, height: 150)
+
+                TargetFlag(met: met, isStillOpen: model.isAtToday)
+                if model.isAtToday {
+                    HStack(spacing: Spacing.s) {
+                        Text("Today's target").font(.caption).foregroundStyle(.secondary)
+                        TodayTargetStepper()
+                    }
+                }
+              }
 
                 SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel, columns: 2)
             }
@@ -52,7 +65,90 @@ struct TodayStatsView: View {
                     .card()
                 }
             }
+
+            if let breakdown = Scoring.dayBreakdown(
+                sessions: sessions.map { ScoredSession(seconds: $0.focusedSeconds, rating: $0.rating) },
+                slips: summary.slips) {
+                ScoreBreakdownView(breakdown: breakdown, hasUnrated: sessions.contains { $0.rating == nil })
+            }
         }
+    }
+}
+
+/// The daily target: a yes/no flag, separate from the score.
+private struct TargetFlag: View {
+    var met: Bool
+    var isStillOpen: Bool
+
+    var body: some View {
+        let tint = met ? Color.targetMet : Color.targetMissed
+        Label(met ? "Target met" : isStillOpen ? "Target not met yet" : "Target not met",
+              systemImage: met ? "checkmark.circle.fill" : "circle.dashed")
+            .font(.callout.weight(.medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, Spacing.m)
+            .padding(.vertical, 5)
+            .background(tint.opacity(0.14), in: Capsule())
+            .fixedSize()
+    }
+}
+
+/// Shows where each point of the day's score came from.
+private struct ScoreBreakdownView: View {
+    var breakdown: Scoring.DayBreakdown
+    var hasUnrated: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            SectionHeader(title: "How the score is calculated", subtitle: nil)
+            VStack(spacing: 0) {
+                row("Focus time", "\(Fmt.duration(breakdown.focusSeconds)) of 4h for full points",
+                    breakdown.timePoints, of: 40)
+                Divider()
+                row("Rating",
+                    "\(breakdown.averageRating.formatted(.number.precision(.fractionLength(0...1)))) out of 5, "
+                        + "longer sessions count more" + (hasUnrated ? " (unrated = 3)" : ""),
+                    breakdown.ratingPoints, of: 30)
+                Divider()
+                row("Deep focus",
+                    "Typical session \(Fmt.duration(breakdown.deepSeconds)), full points at 45m",
+                    breakdown.deepPoints, of: 20)
+                Divider()
+                row("Distraction-free", slipText, breakdown.distractionPoints, of: 10)
+                Divider()
+                HStack {
+                    Text("Score").fontWeight(.semibold)
+                    Spacer()
+                    Text("\(breakdown.total) / 100").fontWeight(.semibold).monospacedDigit()
+                }
+                .padding(.vertical, Spacing.s)
+            }
+            .card()
+        }
+    }
+
+    private var slipText: String {
+        switch breakdown.slips {
+        case 0: "No slips"
+        case 1...10: "\(breakdown.slips) slip\(breakdown.slips == 1 ? "" : "s"), minus 1 point each"
+        default: "\(breakdown.slips) slips: each one over 10 costs 3 points"
+        }
+    }
+
+    private func row(_ title: String, _ detail: String, _ points: Double, of maximum: Int) -> some View {
+        HStack(spacing: Spacing.m) {
+            Text(title).frame(width: 150, alignment: .leading)
+            Text(detail).font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            ProgressView(value: min(1, max(0, points / Double(maximum))))
+                .frame(width: 90)
+                .accessibilityHidden(true)
+            Text("\(points.formatted(.number.precision(.fractionLength(0...1)))) / \(maximum)")
+                .font(.callout.monospacedDigit())
+                .frame(width: 70, alignment: .trailing)
+        }
+        .padding(.vertical, Spacing.s)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -118,7 +214,8 @@ struct PeriodStatsView: View {
         let previous = model.previousInterval.map { model.summary($0) }
 
         VStack(alignment: .leading, spacing: Spacing.xl) {
-            SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel)
+            SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel,
+                         columns: 5, showsTargets: true)
 
             if summary.sessions == 0 {
                 ContentUnavailableView("No sessions \(model.section == .week ? "this week" : "this month")",
@@ -128,8 +225,8 @@ struct PeriodStatsView: View {
                     .card()
             } else {
                 VStack(alignment: .leading, spacing: Spacing.m) {
-                    SectionHeader(title: "Focus per day", subtitle: "Hover a bar for details")
-                    DailyBarsChart(series: series, interval: interval, goalHours: model.goalSeconds / 3600)
+                    SectionHeader(title: "Focus per day", subtitle: "Colour shows whether that day's target was met")
+                    DailyBarsChart(series: series, interval: interval)
                 }
                 .card()
 
@@ -163,24 +260,30 @@ struct YearStatsView: View {
         let streak = model.streak
 
         VStack(alignment: .leading, spacing: Spacing.xl) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: 4), spacing: Spacing.m) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: 3), spacing: Spacing.m) {
                 StatCard(title: "Focus time", value: Fmt.duration(summary.focusSeconds), systemImage: "clock",
                          delta: previous.flatMap { Comparison.time(summary.focusSeconds, $0.focusSeconds, label: model.previousLabel) })
-                StatCard(title: "Active days", value: "\(summary.activeDays)", systemImage: "calendar", delta: nil)
+                StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
+                         systemImage: "target", delta: nil)
                 StatCard(title: "Avg score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent", delta: nil)
+                StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
+                StatCard(title: "Active days", value: "\(summary.activeDays)", systemImage: "calendar", delta: nil)
                 StatCard(title: "Best streak", value: "\(streak.best) days", systemImage: "flame", delta: nil)
             }
 
             VStack(alignment: .leading, spacing: Spacing.m) {
                 SectionHeader(title: "Every day of \(model.anchor.formatted(.dateTime.year()))",
-                              subtitle: "Darker means closer to your daily goal")
-                HeatmapView(year: interval, days: model.days, goalSeconds: model.goalSeconds)
+                              subtitle: "Colour shows the target, darker means more focus time")
+                HeatmapView(year: interval, days: model.days,
+                            targetSeconds: { model.calculator.goalSeconds(on: $0) })
             }
             .card()
 
             VStack(alignment: .leading, spacing: Spacing.m) {
                 SectionHeader(title: "Focus per month")
-                MonthlyChart(months: model.monthlyTotals())
+                MonthlyChart(months: model.monthlyTotals()) { month in
+                    model.summary(model.calculator.interval(.month, containing: month))
+                }
             }
             .card()
         }
@@ -298,10 +401,10 @@ struct RecordsView: View {
                                detail: model.bestWeek.map { "Week of \($0.start.formatted(.dateTime.month().day().year()))" })
                     RecordCard(title: "Longest streak", systemImage: "flame.fill",
                                value: "\(streak.best) day\(streak.best == 1 ? "" : "s")",
-                               detail: "Days in a row meeting your goal")
+                               detail: "Days in a row meeting that day's target")
                     RecordCard(title: "Current streak", systemImage: "flame",
                                value: "\(streak.current) day\(streak.current == 1 ? "" : "s")",
-                               detail: streak.current > 0 ? "Keep it going" : "Meet today's goal to start one")
+                               detail: streak.current > 0 ? "Keep it going" : "Meet today's target to start one")
                 }
             }
 
@@ -317,6 +420,8 @@ struct RecordsView: View {
                     Divider().gridCellUnsizedAxes(.horizontal)
                     reportRow("Focus time", Fmt.duration(current.focusSeconds), Fmt.duration(previous.focusSeconds),
                               Comparison.time(current.focusSeconds, previous.focusSeconds, label: "last week"))
+                    reportRow("Targets met", "\(current.targetsMet) of \(current.countedDays)",
+                              "\(previous.targetsMet) of \(previous.countedDays)", nil)
                     reportRow("Score", "\(current.score)", "\(previous.score)",
                               Comparison.points(current.score, previous.score, label: "last week"))
                     reportRow("Sessions", "\(current.sessions)", "\(previous.sessions)", nil)

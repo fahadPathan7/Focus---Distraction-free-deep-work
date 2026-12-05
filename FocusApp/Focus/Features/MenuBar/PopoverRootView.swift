@@ -75,14 +75,15 @@ struct TodaySummaryRow: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let focus = store.focusSeconds(on: context.date) + (engine.focusRun?.focused(at: context.date) ?? 0)
-            let goal = prefs.dailyGoalSeconds
+            let goal = prefs.targetSeconds(on: context.date)
             let reached = goal > 0 && focus >= goal
             HStack(spacing: Spacing.m) {
                 ProgressRing(progress: goal > 0 ? focus / goal : 0, lineWidth: 4)
                     .frame(width: 30, height: 30)
                     .shadow(color: Color.focusTint.opacity(glow ? 0.7 : 0), radius: glow ? 8 : 0)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(reached ? "Daily goal reached" : "Today")
+                    Text(reached ? "Daily target met"
+                         : prefs.goalHistory.isOverridden(context.date) ? "Today · target changed" : "Today")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text("\(Fmt.duration(focus)) of \(Fmt.duration(goal))")
@@ -91,8 +92,9 @@ struct TodaySummaryRow: View {
                 }
                 Spacer()
                 StreakBadge(days: streak(at: context.date).current)
+                TodayTargetStepper()
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .onChange(of: reached, initial: true) { _, isReached in
                 celebrateIfNeeded(isReached, now: context.date)
             }
@@ -100,7 +102,7 @@ struct TodaySummaryRow: View {
     }
 
     private func streak(at date: Date) -> StreakInfo {
-        StatsCalculator(calendar: .current, goalSeconds: prefs.dailyGoalSeconds)
+        StatsCalculator(calendar: .current, goalSeconds: prefs.targetSeconds(), goalHistory: prefs.goalHistory)
             .streak(dayTotals: store.dayTotals, today: date)
     }
 
@@ -155,7 +157,7 @@ struct UndoToast: View {
     private var message: String {
         info.recorded
             ? "Stopped early: \(Fmt.duration(info.focusedSeconds)) still counts."
-            : "Session stopped. Under a minute isn't saved."
+            : "Session stopped. Under 5 minutes isn't saved."
     }
 }
 

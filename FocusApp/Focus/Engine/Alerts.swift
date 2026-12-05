@@ -10,6 +10,8 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
     }
 
     var subjectName: (UUID) -> String = { _ in "your subject" }
+    /// Whether the running session is followed by a break.
+    var hasBreak: () -> Bool = { true }
 
     private var center: UNUserNotificationCenter { .current() }
 
@@ -26,7 +28,8 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
     func scheduleFocusEnd(at date: Date, run: FocusRun) {
         let content = UNMutableNotificationContent()
         content.title = "Focus session complete"
-        content.body = "Nice work. \(run.plannedMinutes) minutes of \(subjectName(run.subjectID)). Time for a break."
+        content.body = "Nice work. \(run.plannedMinutes) minutes of \(subjectName(run.subjectID))."
+            + (hasBreak() ? " Time for a break." : "")
         content.interruptionLevel = .timeSensitive
         add(ID.focus, content, at: date)
     }
