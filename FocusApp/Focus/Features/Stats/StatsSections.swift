@@ -11,7 +11,7 @@ struct TodayStatsView: View {
         let summary = model.summary(interval)
         let previous = model.previousInterval.map { model.summary($0) }
         let sessions = store.snapshots
-            .filter { interval.contains($0.startedAt) }
+            .filter { StudyDay.of($0.startedAt, calendar: model.calendar) == interval.start }
             .sorted { $0.startedAt > $1.startedAt }
 
         let goal = model.calculator.goalSeconds(on: interval.start)
@@ -42,13 +42,17 @@ struct TodayStatsView: View {
                 }
               }
 
-                SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel, columns: 3,
+                SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel,
                              pauses: sessions.map(\.pauseOffsets.count).reduce(0, +),
                              longestStretch: sessions.flatMap(\.stretches).max() ?? 0)
             }
 
+            if summary.focusSeconds > 0 {
+                TopicTimeCard(bySubject: summary.bySubject)
+            }
+
             VStack(alignment: .leading, spacing: Spacing.m) {
-                SectionHeader(title: "Sessions", subtitle: sessions.isEmpty ? nil : "\(sessions.count) session\(sessions.count == 1 ? "" : "s")")
+                SectionHeader(title: "Sessions")
                 if sessions.isEmpty {
                     ContentUnavailableView("No sessions",
                                            systemImage: "sun.max",
@@ -163,8 +167,20 @@ struct PeriodStatsView: View {
         let previous = model.previousInterval.map { model.summary($0) }
 
         VStack(alignment: .leading, spacing: Spacing.xl) {
-            SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel,
-                         columns: 5, showsTargets: true)
+            HeroSummary(summary: summary,
+                        delta: previous.flatMap { Comparison.time(summary.focusSeconds, $0.focusSeconds, label: model.previousLabel) }) {
+                GridRow {
+                    StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
+                             systemImage: "target", delta: nil)
+                    StatCard(title: "Score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
+                             delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: model.previousLabel) })
+                }
+                GridRow {
+                    StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
+                    StatCard(title: "Slips", value: "\(summary.slips)", systemImage: "arrow.uturn.right",
+                             delta: previous.flatMap { Comparison.slips(summary.slips, $0.slips, label: model.previousLabel) })
+                }
+            }
 
             if summary.sessions == 0 {
                 ContentUnavailableView("No sessions \(model.section == .week ? "this week" : "this month")",
@@ -179,19 +195,8 @@ struct PeriodStatsView: View {
                 }
                 .card()
 
-                HStack(alignment: .top, spacing: Spacing.m) {
-                    VStack(alignment: .leading, spacing: Spacing.m) {
-                        SectionHeader(title: "Focus rating", subtitle: "Average per day, 1–5")
-                        RatingChart(series: series, interval: interval)
-                    }
-                    .card()
-
-                    VStack(alignment: .leading, spacing: Spacing.m) {
-                        SectionHeader(title: "Days active", subtitle: "\(summary.activeDays) of \(series.filter { $0.day <= .now }.count)")
-                        SubjectBreakdownList(bySubject: summary.bySubject, limit: 4)
-                    }
-                    .card()
-                }
+                TopicTimeCard(bySubject: summary.bySubject,
+                              note: "active \(summary.activeDays) of \(series.filter { $0.day <= StudyDay.today }.count) days")
             }
         }
     }
@@ -209,15 +214,17 @@ struct YearStatsView: View {
         let streak = model.streak
 
         VStack(alignment: .leading, spacing: Spacing.xl) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: 3), spacing: Spacing.m) {
-                StatCard(title: "Focus time", value: Fmt.duration(summary.focusSeconds), systemImage: "clock",
-                         delta: previous.flatMap { Comparison.time(summary.focusSeconds, $0.focusSeconds, label: model.previousLabel) })
-                StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
-                         systemImage: "target", delta: nil)
-                StatCard(title: "Avg score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent", delta: nil)
-                StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
-                StatCard(title: "Active days", value: "\(summary.activeDays)", systemImage: "calendar", delta: nil)
-                StatCard(title: "Best streak", value: "\(streak.best) days", systemImage: "flame", delta: nil)
+            HeroSummary(summary: summary,
+                        delta: previous.flatMap { Comparison.time(summary.focusSeconds, $0.focusSeconds, label: model.previousLabel) }) {
+                GridRow {
+                    StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
+                             systemImage: "target", delta: nil)
+                    StatCard(title: "Avg score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent", delta: nil)
+                }
+                GridRow {
+                    StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
+                    StatCard(title: "Best streak", value: "\(streak.best) days", systemImage: "flame", delta: nil)
+                }
             }
 
             VStack(alignment: .leading, spacing: Spacing.m) {
@@ -235,188 +242,82 @@ struct YearStatsView: View {
                 }
             }
             .card()
+
+            if summary.focusSeconds > 0 {
+                TopicTimeCard(bySubject: summary.bySubject)
+            }
         }
     }
 }
 
-// MARK: - Subjects
+// MARK: - Summary
 
-struct SubjectsStatsView: View {
-    @Environment(StatsModel.self) private var model
-    @Environment(HistoryStore.self) private var store
+/// Focus time as a large tinted panel, beside two rows of two cards. Week, Month and Year.
+private struct HeroSummary<Rows: View>: View {
+    var summary: PeriodSummary
+    var delta: StatCard.Delta?
+    @ViewBuilder var rows: Rows
 
     var body: some View {
-        @Bindable var model = model
-        let summary = model.summary(model.interval)
-        VStack(alignment: .leading, spacing: Spacing.xl) {
-            Picker("Period", selection: $model.subjectScope) {
-                ForEach(SubjectScope.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .handCursor()
-            .labelsHidden()
-            .fixedSize()
-
-            if summary.focusSeconds <= 0 {
-                ContentUnavailableView("No focus time in this period",
-                                       systemImage: "books.vertical",
-                                       description: Text("Pick another period or start a session."))
-                    .frame(maxWidth: .infinity)
-                    .card()
-            } else {
-                HStack(alignment: .center, spacing: Spacing.xxl) {
-                    SubjectDonut(items: donutItems(summary.bySubject))
-                    SubjectBreakdownList(bySubject: summary.bySubject, limit: nil)
+        HStack(spacing: Spacing.m) {
+            VStack(spacing: Spacing.s) {
+                Label("Focus time", systemImage: "clock")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Color.focusTint)
+                Text(Fmt.duration(summary.focusSeconds))
+                    .font(.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("\(Fmt.duration(summary.focusSecondsPerDay)) a day on average")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if let delta {
+                    Text(delta.text)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(delta.isPositive ? Color.green : Color.secondary)
+                        .padding(.horizontal, Spacing.s)
+                        .padding(.vertical, 3)
+                        .background((delta.isPositive ? Color.green : Color.primary).opacity(delta.isPositive ? 0.14 : 0.07),
+                                    in: Capsule())
                 }
-                .card()
             }
-        }
-    }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(Spacing.l)
+            .background(Color.focusTint.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Color.focusTint.opacity(0.25)))
+            .frame(width: 260)
+            .accessibilityElement(children: .combine)
 
-    private func donutItems(_ bySubject: [UUID?: Double]) -> [(id: UUID?, name: String, color: Color, seconds: Double)] {
-        bySubject.sorted { $0.value > $1.value }.map { id, seconds in
-            let legend = store.legend(for: id)
-            return (id, legend.name, legend.color, seconds)
+            Grid(horizontalSpacing: Spacing.m, verticalSpacing: Spacing.m) { rows }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-struct SubjectBreakdownList: View {
+// MARK: - Time per topic
+
+/// A bar per topic with the total, used by every period page and by Records.
+struct TopicTimeCard: View {
     @Environment(HistoryStore.self) private var store
+    var title = "Time per topic"
     var bySubject: [UUID?: Double]
-    var limit: Int?
+    /// Added after the total.
+    var note: String?
 
     var body: some View {
-        let total = max(1, bySubject.values.reduce(0, +))
-        let sorted = bySubject.sorted { $0.value > $1.value }
-        let rows = limit.map { Array(sorted.prefix($0)) } ?? sorted
+        let total = bySubject.values.reduce(0, +)
+        let items = bySubject.sorted { $0.value > $1.value }.map { id, seconds in
+            let legend = store.legend(for: id)
+            return (id: id, name: legend.name, color: legend.color, seconds: seconds)
+        }
         VStack(alignment: .leading, spacing: Spacing.m) {
-            ForEach(rows, id: \.key) { id, seconds in
-                let legend = store.legend(for: id)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        SubjectDot(color: legend.color)
-                        Text(legend.name).lineLimit(1)
-                        Spacer()
-                        Text(Fmt.duration(seconds)).font(.callout.monospacedDigit())
-                        Text("\(Int((seconds / total * 100).rounded()))%")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 40, alignment: .trailing)
-                    }
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(legend.color.opacity(0.8))
-                            .frame(width: max(4, geo.size.width * seconds / total))
-                    }
-                    .frame(height: 4)
-                }
-                .accessibilityElement(children: .combine)
-            }
+            SectionHeader(title: title,
+                          subtitle: (["Total \(Fmt.duration(total))"] + [note].compactMap { $0 }).joined(separator: " · "))
+            SubjectBarChart(items: items)
         }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-// MARK: - Records
-
-struct RecordsView: View {
-    @Environment(StatsModel.self) private var model
-    @Environment(HistoryStore.self) private var store
-
-    var body: some View {
-        let streak = model.streak
-        let calculator = model.calculator
-        let thisWeek = calculator.interval(.weekOfYear, containing: .now)
-        let lastWeekAnchor = Calendar.current.date(byAdding: .weekOfYear, value: -1, to: .now) ?? .now
-        let lastWeek = calculator.interval(.weekOfYear, containing: lastWeekAnchor)
-        let current = model.summary(thisWeek)
-        let previous = model.summary(lastWeek)
-
-        VStack(alignment: .leading, spacing: Spacing.xl) {
-            if model.days.isEmpty {
-                ContentUnavailableView("No records yet",
-                                       systemImage: "trophy",
-                                       description: Text("Finish a few sessions and your best days will show up here."))
-                    .frame(maxWidth: .infinity)
-                    .card()
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: 2), spacing: Spacing.m) {
-                    RecordCard(title: "Best day", systemImage: "sun.max.fill",
-                               value: model.bestDay.map { Fmt.duration($0.focusSeconds) } ?? "–",
-                               detail: model.bestDay.map { $0.day.formatted(.dateTime.weekday(.wide).month().day().year()) })
-                    RecordCard(title: "Best week", systemImage: "calendar",
-                               value: model.bestWeek.map { Fmt.duration($0.seconds) } ?? "–",
-                               detail: model.bestWeek.map { "Week of \($0.start.formatted(.dateTime.month().day().year()))" })
-                    RecordCard(title: "Longest streak", systemImage: "flame.fill",
-                               value: "\(streak.best) day\(streak.best == 1 ? "" : "s")",
-                               detail: "Days in a row meeting that day's target")
-                    RecordCard(title: "Current streak", systemImage: "flame",
-                               value: "\(streak.current) day\(streak.current == 1 ? "" : "s")",
-                               detail: streak.current > 0 ? "Keep it going" : "Meet today's target to start one")
-                }
-            }
-
-            VStack(alignment: .leading, spacing: Spacing.m) {
-                SectionHeader(title: "This week vs last week")
-                Grid(alignment: .leading, horizontalSpacing: Spacing.xl, verticalSpacing: Spacing.m) {
-                    GridRow {
-                        Text("")
-                        Text("This week").font(.callout.weight(.semibold))
-                        Text("Last week").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                        Text("Change").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    reportRow("Focus time", Fmt.duration(current.focusSeconds), Fmt.duration(previous.focusSeconds),
-                              Comparison.time(current.focusSeconds, previous.focusSeconds, label: "last week"))
-                    reportRow("Targets met", "\(current.targetsMet) of \(current.countedDays)",
-                              "\(previous.targetsMet) of \(previous.countedDays)", nil)
-                    reportRow("Score", "\(current.score)", "\(previous.score)",
-                              Comparison.points(current.score, previous.score, label: "last week"))
-                    reportRow("Sessions", "\(current.sessions)", "\(previous.sessions)", nil)
-                    reportRow("Slips", "\(current.slips)", "\(previous.slips)",
-                              Comparison.slips(current.slips, previous.slips, label: "last week"))
-                    reportRow("Top subject", topSubject(current), topSubject(previous), nil)
-                }
-                .font(.callout.monospacedDigit())
-            }
-            .card()
-        }
-    }
-
-    private func reportRow(_ title: String, _ now: String, _ before: String, _ delta: StatCard.Delta?) -> some View {
-        GridRow {
-            Text(title).foregroundStyle(.secondary)
-            Text(now)
-            Text(before).foregroundStyle(.secondary)
-            Text(delta.map { $0.text.replacingOccurrences(of: " vs last week", with: "") } ?? "")
-                .foregroundStyle(delta?.isPositive == true ? Color.green : Color.secondary)
-        }
-    }
-
-    private func topSubject(_ summary: PeriodSummary) -> String {
-        guard let top = summary.bySubject.max(by: { $0.value < $1.value }), top.value > 0 else { return "–" }
-        return store.legend(for: top.key).name
-    }
-}
-
-private struct RecordCard: View {
-    var title: String
-    var systemImage: String
-    var value: String
-    var detail: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Label(title, systemImage: systemImage)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .symbolRenderingMode(.hierarchical)
-            Text(value).font(.statValue)
-            Text(detail ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-        .accessibilityElement(children: .combine)
     }
 }

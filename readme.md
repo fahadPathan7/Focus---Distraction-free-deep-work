@@ -14,7 +14,7 @@ Two pieces that work together:
 
 | Piece | Tech | Job |
 |---|---|---|
-| **Focus.app** (main) | Swift 6 + SwiftUI, **macOS 26+** | Menu bar timer, sessions, subjects, ratings, stats, app-distraction warnings, local data |
+| **Focus.app** (main) | Swift 6 + SwiftUI, **macOS 26+** | Menu bar timer, sessions, topics, ratings, stats, app-distraction warnings, local data |
 | **Focus Edge extension** | Chromium Manifest V3 (works in Microsoft Edge and Chrome) | YouTube study mode, website-distraction warnings, reports slips to Focus.app |
 
 They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (localhost only, never exposed to the network).
@@ -36,16 +36,16 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 ## 2. Requirements (decided)
 
 ### Sessions
-- When starting, the user **picks the length and the break** each time from rows of buttons in the popover: **Length** shows the five focus boxes (shortest first, duplicates once) + **Custom** (**15–90 min**); **Break** shows the five break boxes + **None** (for your last session: no break starts and no "Break's over" panel appears). The default box of each is selected whenever the popover opens. "Start Next Session" and the "Break's over" panel repeat the length and break you just used.
-- **Settings → General → Lengths:** five editable focus boxes (initially **20 / 30 / 45 / 50 / 60**, default **50**) and five break boxes (initially **5 / 10 / 15 / 20 / 30**, default **10**, range **5–30**). Click a box to make it the default; its ▲/▼ move it in **5-minute steps**, landing on multiples of 5 (47 → 50 → 55). The custom-length stepper uses the same steps.
-- The user **picks a subject** before starting (from their own editable list). The last subject is preselected.
+- When starting, the user **picks the length and the break** each time from rows of buttons in the popover: **Length** shows the five focus boxes (shortest first, duplicates once) + **Custom** (**15–90 min**); **Break** shows the five break boxes + **None** (for your last session: no break starts and no "Break's over" panel appears). **The popover remembers your last pick** (topic, length, custom length and break) as soon as you click it. "Start Next Session" and the "Break's over" panel repeat the length and break you just used.
+- **Settings → General → Lengths:** five editable focus boxes (initially **20 / 30 / 45 / 50 / 60**) and five break boxes (initially **5 / 10 / 15 / 20 / 30**, range **5–30**). Their ▲/▼ move them in **5-minute steps**, landing on multiples of 5 (47 → 50 → 55). There is no default box. The custom-length stepper uses the same steps.
+- The user **picks a topic** before starting (from their own editable list). The last topic is preselected.
 - **Stopping early is allowed freely** (one click, no confirmation). A 5-second **"Session stopped · Undo"** toast protects against misclicks. The session is saved as **incomplete**. Sessions stopped before 5 minutes of focus aren't saved.
 - Pause/resume is available. Paused time is not counted as focus time. A pause of **1 minute or more** (including time the app was closed mid-session) breaks the unbroken stretch and lowers the deep focus points.
 
 ### Breaks
 - **Gentle reminder**: notification + soft chime when a focus session ends and when the break ends, plus a floating panel each time (notifications are easy to miss):
   - Session end → the rating panel, headed "Session complete · your 10-min break has started".
-  - Break end → a "Break's over" panel showing the next subject, with **Length** and **Break after** buttons (preselected to what you just used), **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
+  - Break end → a "Break's over" panel showing the next topic, with **Length** and **Break after** buttons (preselected to what you just used), **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
 - The user starts the next session themselves. "Skip break" is available.
 
 ### After each session
@@ -83,7 +83,7 @@ Only during a focus session:
 - The total is kept within 0–100. A day without sessions scores 0.
 - **Week, month and year score** = average of the day scores. Days with no sessions count as 0, except days before you first used the app.
 - Focus time includes incomplete sessions (time actually spent focusing).
-- A session belongs to the **day it started** (local time). Weeks start on the **system locale's first weekday**.
+- A **study day resets at 4 AM**: a session belongs to the study day it **started** in, so one begun at 11:45 PM or 1 AM counts for the evening's day. Targets, scores and streaks follow it. Weeks start on the **system locale's first weekday**.
 
 ### Daily target
 - A **flag** (met / not met), separate from the score.
@@ -91,21 +91,33 @@ Only during a focus session:
 - Each day keeps its own target: changing a weekday default applies from today and never rewrites past days.
 - Hovering a day in Week, Month or Year shows its target, focus time, score and average rating.
 - **Streak:** consecutive days whose target was met. Today doesn't break it until the day is over.
-- **History colours:** green = target met, orange = studied but not met, grey = no study.
+- **History colours:** green = target met, red = studied but not met, grey = no study.
+
+### Daily goals
+- A checklist of things to do every day, separate from the focus score. Starts with: slept before 1 AM last night, woke up before 8 AM, exercise 10 minutes, pray at least once, meditate 10 minutes, study at least 1h. **You tick every goal yourself**; goals never read focus time. Ticking takes one click; unticking takes two (the row asks "Click again to untick" for 3 seconds).
+- Tick them in the menu bar popover (shown when no session is running; the list folds away and stays folded or open until you change it).
+- Sleep is ticked the morning after and counts for the day you tick it.
+- A day's goals **close at midnight**: past days are final and read-only. Adding, renaming or removing a goal applies from today only.
+- Settings → Goals: add, rename, reorder and remove. Adding or removing never changes earlier days.
+- **Goals are measured only in percentages** (the number of goals can differ between days). A week, month or year is the average of its days' percentages. No per-goal statistics, so renaming a goal never mixes two meanings.
+- Stats → Goals: today, this week, the month's average with its number of perfect (100%) days, the year's average, and a month calendar (click a day to see it; green = 100%, orange = more than half, red = half or fewer on a closed day, grey = today below that, or untracked).
+- One evening reminder (default 10 PM, can be changed or turned off), only if something is unticked.
+- Stored in the app's settings (UserDefaults); "Reset all data" clears the ticks.
 
 ### Stats window
 - A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
-- **Today:** focus time vs that day's target with a met / not met flag; average rating, slips, pauses (1 minute or longer), longest unbroken stretch and day score; each session with its pauses and slips; and the score breakdown, where clicking a row shows its calculation.
+- **Today:** a ring with focus time vs that day's target and a met / not met flag; beside it, day score, average rating, slips, pauses (1 minute or longer), longest unbroken stretch and session count; each session with its pauses and slips; and the score breakdown, where clicking a row shows its calculation.
 - **Cards (week, month, year):** focus time, targets met, score, average rating.
-- **Week and month charts:** focus hours per day, coloured by target, with each day's target marked; average rating; subject breakdown.
+- **Week, Month and Year summary:** focus time sits in a large tinted panel (with the daily average and the change from the period before), beside four cards in two rows. Week and Month: targets met, score, average rating, slips. Year: targets met, average score, average rating, best streak.
+- **Week and month charts:** focus hours per day, coloured by target, with each day's target marked; time per topic. The average rating is shown in the cards and in each day's hover details.
 - **Focus per month (Year tab):** hovering a month shows per-day averages (focus time, score, rating: sum of the days ÷ number of days, from first use up to today, days off counting as zero) and targets met.
+- **Time per topic:** a bar chart on Today, Week, Month and Year (each topic's time, with the total) and, for all time, on Records → Focus. There is no separate Topics page.
 - **Yearly heatmap:** GitHub-style grid, coloured by target; darker = more focus time.
-- **Records and reports:** best day, best week, longest streak; weekly summary "this week vs last week" (hours, score, slips, top subject).
-- **By subject:** hours per subject for the selected period.
+- **Records and reports:** two tabs, **Focus** and **Goals**, each with its own cards and two tables: "this week vs last week" and "this month vs last month". Focus: best day, best week, longest and current target streak. Daily goals: perfect days, perfect weeks (all seven days at 100%), longest and current streak of 100% days. The tables cover focus (time, targets, score, sessions, slips, top topic, plus a daily average in the month table) and goals (average percentage, perfect days).
 
 ### Data
 - Local only (SwiftData store in Application Support). No account, no cloud.
-- Settings: subjects, distracting apps, distracting websites, break length, daily goal, default session length, sounds, launch at login, global shortcut.
+- Settings: topics, distracting apps, distracting websites, break length, daily goal, default session length, sounds, launch at login, global shortcut.
 
 ---
 
@@ -114,7 +126,7 @@ Only during a focus session:
 ### Principles
 1. **Calm.** Nothing shouts. No red alerts, no guilt language, no badges begging for attention.
 2. **Glanceable.** The menu bar answers "how long is left?" in a quarter of a second.
-3. **One step to start.** Open the popover, press Return: the session starts with the last subject and length.
+3. **One step to start.** Open the popover, press Return: the session starts with the last topic and length.
 4. **Native.** Standard macOS controls, materials, fonts and behaviors. If macOS has a built-in way, use it.
 5. **Kind.** Incomplete sessions and low scores are shown neutrally. The app encourages; it never scolds.
 
@@ -126,7 +138,7 @@ Only during a focus session:
   - Break state = **system green**.
   - Paused = `.secondary`.
   - Warnings = **system orange**, used softly (an icon tint, never a full red background).
-  - Subjects pick from a **curated palette of 8 colors** (blue, indigo, purple, pink, orange, yellow, green, teal), using the system versions so they adapt to light and dark mode.
+  - Topics pick from a **curated palette of 8 colors** (blue, indigo, purple, pink, orange, yellow, green, teal), using the system versions so they adapt to light and dark mode.
 - **Typography:** SF Pro (system font) everywhere.
   - Timer: **SF Pro Rounded**, `.monospacedDigit()` so digits never jitter. About 56 pt in the popover.
   - Use the system text styles (`.largeTitle`, `.title2`, `.headline`, `.body`, `.callout`, `.caption`); no random sizes.
@@ -161,14 +173,14 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 
 ### 4.2 Popover (≈ 320 pt wide, glass)
 **Idle**
-- Subject chips (color dot + name); a `+` chip adds a subject inline.
+- Topic chips (color dot + name); a `+` chip adds a topic inline.
 - Length: segmented control `25 · 35 · 45 · Custom`.
 - A large, prominent **Start Focus** button (Return key).
 - Today row: small goal ring + "2h 10m of 3h" + streak ("🔥 6 days" shown as an SF Symbol flame, subtle).
 - Footer: Stats · Settings · Quit (icons with tooltips).
 
 **Focusing**
-- Subject name + color dot at the top.
+- Topic name + color dot at the top.
 - Big timer with a thin circular progress ring around it.
 - Buttons: **Pause** (Space) · **Stop** (⌘.).
 - Today's goal ring (small) at the bottom.
@@ -192,22 +204,21 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 - It fades in, and auto-dismisses if the user switches back on their own.
 
 ### 4.5 Stats window (≈ 960 × 680, resizable, min 760 × 560)
-- **Sidebar** (`NavigationSplitView`): Today · Week · Month · Year · Subjects · Records.
+- **Sidebar** (`NavigationSplitView`): Today · Week · Month · Year | Goals | Records (lines separate the three groups).
 - **Toolbar:** period title ("Dec 1 – 7, 2026") with ‹ › arrows and a "Today" button.
 - **Stat cards row:** Focus time · Score · Avg rating · Slips, each with a small delta vs the previous period ("▲ 12%" in green, "▼ 5%" in secondary; never red).
 - **Charts (Swift Charts):**
-  - Stacked bars per day by subject color, with rounded bar tops.
+  - Stacked bars per day by topic color, with rounded bar tops.
   - A goal line as a dashed rule.
-  - Hover shows a tooltip (date, hours, score, subjects).
-  - Average rating as a light line with points.
+  - Hover shows a tooltip (date, hours, score, topics).
 - **Year heatmap:** 53 columns × 7 rows of rounded squares, 5 intensity steps of the accent color, month labels on top, weekday labels on the side, today outlined. Hover tooltip: "Tue, Dec 1 · 3h 20m · score 82".
-- **Records:** cards for best day, best week, and longest streak, plus the weekly report ("This week vs last week").
+- **Records:** cards for best day, best week, and longest streak, plus the weekly and monthly reports.
 - **Empty states:** a friendly SF Symbol + one line ("No sessions yet this week. Your first one starts from the menu bar.").
 - Charts must look good with 1 day of data and with 5 years of data.
 
 ### 4.6 Settings (standard `Settings` scene, toolbar tabs)
 - **General:** daily goal (stepper, 0.5 h steps), break length, default session length, sounds toggle, launch at login, global shortcut (default ⌥⌘F to open the popover).
-- **Subjects:** reorderable list, color picker (the 8 curated colors), rename, archive (archived subjects keep their history).
+- **Topics:** reorderable list, color picker (the 8 curated colors), rename, archive (archived topics keep their history).
 - **Distractions:**
   - Apps list with real app icons; "Add app…" lists running and installed apps.
   - Websites list (domain text field with validation).
@@ -216,7 +227,7 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 
 ### 4.7 First-run welcome (small window, skippable, 3 steps)
 1. "Set your daily goal": stepper, default 3 h.
-2. "What are you studying?": add 1–5 subjects.
+2. "What are you studying?": add 1–5 topics.
 3. "Optional: catch distractions": pick apps, add sites, a link to the extension install steps.
 
 Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the menu bar icon.
@@ -240,7 +251,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 ### 4.10 Accessibility
 - Every control has a clear VoiceOver label. The timer reads as "32 minutes 14 seconds left".
 - Text contrast ≥ 4.5:1 in light and dark mode.
-- Color is never the only signal (heatmap and charts have tooltips and labels; subjects show their names).
+- Color is never the only signal (heatmap and charts have tooltips and labels; topics show their names).
 - Everything works with the keyboard alone.
 - Reduce Motion and Reduce Transparency are honored.
 
@@ -275,7 +286,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
   - Scoring formulas and edge cases.
   - Streaks (today not yet met, gaps, DST).
   - Day and week bucketing.
-- **SwiftUI Previews** for every view in: light, dark, empty data, typical data, heavy data (5 years), and long subject names.
+- **SwiftUI Previews** for every view in: light, dark, empty data, typical data, heavy data (5 years), and long topic names.
 - **Extension tests:** domain matching (`www.`, subdomains, look-alikes such as `notfacebook.com` must *not* match), and a YouTube selector smoke test.
 
 ### Definition of done (every phase)
@@ -290,7 +301,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 - Start, pause, resume, stop, and Undo; the stats reflect each correctly.
 - Close the lid mid-session, open it after the end time: completion and rating appear.
 - Quit the app mid-session, relaunch: the recovery prompt appears.
-- A session that runs past midnight counts toward the day it started.
+- A session started before 4 AM counts toward the previous day.
 - Open WhatsApp mid-session: the panel appears once. "Go back" works; "Continue" logs one slip.
 - YouTube in a session: video plays, feed/Shorts/recs/comments are hidden; after the session everything is back.
 - A distracting site in a session: the overlay appears. With Focus.app not running: nothing happens.
@@ -299,6 +310,8 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 ---
 
 ## 6. Data model
+
+Topics are called "subject" in the code, the stored data and the bridge.
 
 ```
 Subject      id, name, colorName, sortIndex, isArchived, createdAt

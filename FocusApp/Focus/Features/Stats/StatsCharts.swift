@@ -22,7 +22,7 @@ struct DailyBarsChart: View {
                     .opacity(selectedDay == nil || selectedDay == day.day ? 1 : 0.45)
             }
             // Each day's own target.
-            ForEach(series.filter { $0.day <= .now && $0.goalSeconds > 0 }) { day in
+            ForEach(series.filter { $0.day <= StudyDay.today && $0.goalSeconds > 0 }) { day in
                 RuleMark(xStart: .value("From", day.day.addingTimeInterval(2 * 3600)),
                          xEnd: .value("To", day.day.addingTimeInterval(22 * 3600)),
                          y: .value("Target", day.goalSeconds / 3600))
@@ -149,43 +149,6 @@ struct DayTooltip: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-    }
-}
-
-// MARK: - Rating line
-
-struct RatingChart: View {
-    var series: [DayStats]
-    var interval: DateInterval
-
-    var body: some View {
-        let rated = series.compactMap { day in day.averageRating.map { (day.day, $0) } }
-        Chart {
-            ForEach(rated, id: \.0) { day, rating in
-                LineMark(x: .value("Day", day, unit: .day), y: .value("Rating", rating))
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(Color.focusTint.opacity(0.6))
-                PointMark(x: .value("Day", day, unit: .day), y: .value("Rating", rating))
-                    .foregroundStyle(Color.focusTint)
-                    .symbolSize(30)
-            }
-        }
-        .chartXScale(domain: interval.start...interval.end)
-        .chartYScale(domain: 1...5)
-        .chartYAxis {
-            AxisMarks(position: .leading, values: [1, 3, 5]) { _ in
-                AxisGridLine()
-                AxisValueLabel()
-            }
-        }
-        .chartXAxis(.hidden)
-        .frame(height: 110)
-        .overlay {
-            if rated.isEmpty {
-                Text("No ratings yet").font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityLabel("Average focus rating per day")
     }
 }
 
@@ -346,8 +309,8 @@ struct HeatmapView: View {
         let shape = RoundedRectangle(cornerRadius: max(2, size * 0.22), style: .continuous)
         if let date {
             let stats = days[date]
-            let isToday = calendar.isDateInToday(date)
-            let isFuture = date > .now
+            let isToday = calendar.isDate(date, inSameDayAs: StudyDay.today)
+            let isFuture = date > StudyDay.today
             shape
                 .fill(fill(for: stats?.focusSeconds ?? 0, met: stats?.goalMet ?? false, future: isFuture))
                 .overlay(shape.strokeBorder(isToday ? Color.primary.opacity(0.8) : .clear, lineWidth: 1.5))
@@ -429,25 +392,63 @@ struct HeatmapView: View {
     }
 }
 
-// MARK: - Subject donut
+// MARK: - Subject bars
 
-struct SubjectDonut: View {
+/// One bar per subject, longest first, each labelled with its total time.
+struct SubjectBarChart: View {
     var items: [(id: UUID?, name: String, color: Color, seconds: Double)]
 
+    @State private var width: CGFloat = 600
+
     var body: some View {
-        let total = items.map(\.seconds).reduce(0, +)
-        Chart(items, id: \.name) { item in
-            SectorMark(angle: .value("Time", item.seconds), innerRadius: .ratio(0.64), angularInset: 1.5)
+        // Each name gets only its own bar's share of the width, so neighbours never overlap.
+        let slot = max(0, width - 44) / CGFloat(max(1, items.count))
+        let labelWidth = max(24, slot - 10)
+        let longest = items.map(\.seconds).max() ?? 0
+        // Short periods read better in minutes than in fractions of an hour.
+        let unit: Double = longest < 2 * 3600 ? 60 : 3600
+        let suffix = unit == 60 ? "m" : "h"
+        // Keyed by id: an archived subject may share its name with a new one.
+        let keys = items.map { $0.id?.uuidString ?? "none" }
+
+        Chart(Array(zip(keys, items)), id: \.0) { key, item in
+            BarMark(x: .value("Topic", key),
+                    y: .value("Time", item.seconds / unit),
+                    width: .fixed(min(32, max(6, slot * 0.6))))
                 .foregroundStyle(item.color)
-                .cornerRadius(4)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                .annotation(position: .top, spacing: 4) {
+                    Text(Fmt.duration(item.seconds))
+                        .font(.caption.weight(.medium).monospacedDigit())
+                }
+                .accessibilityLabel(item.name)
+                .accessibilityValue(Fmt.duration(item.seconds))
         }
-        .chartBackground { _ in
-            VStack(spacing: 0) {
-                Text(Fmt.duration(total)).font(.title3.weight(.semibold).monospacedDigit())
-                Text("total").font(.caption).foregroundStyle(.secondary)
+        .chartXScale(domain: keys)
+        // Headroom so the tallest bar's label isn't clipped.
+        .chartYScale(domain: 0...max(1, longest / unit * 1.15))
+        .chartYAxis {
+            AxisMarks(position: .leading) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let amount = value.as(Double.self) { Text("\(amount.formatted())\(suffix)") }
+                }
             }
         }
-        .frame(width: 200, height: 200)
-        .accessibilityLabel("Time per subject")
+        .chartXAxis {
+            AxisMarks { value in
+                AxisValueLabel(collisionResolution: .disabled) {
+                    if let key = value.as(String.self), let index = keys.firstIndex(of: key) {
+                        Text(items[index].name)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .frame(width: labelWidth, alignment: .top)
+                            .help(items[index].name)
+                    }
+                }
+            }
+        }
+        .frame(height: 236)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }

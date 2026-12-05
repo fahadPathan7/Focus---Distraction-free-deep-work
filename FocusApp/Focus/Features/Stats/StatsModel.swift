@@ -2,7 +2,10 @@ import Foundation
 import Observation
 
 enum StatsSection: String, CaseIterable, Identifiable {
-    case today, week, month, year, subjects, records
+    case today, week, month, year, goals, records
+
+    /// A line is drawn above these in the sidebar.
+    var startsGroup: Bool { self == .goals || self == .records }
 
     var id: String { rawValue }
 
@@ -12,8 +15,8 @@ enum StatsSection: String, CaseIterable, Identifiable {
         case .week: "Week"
         case .month: "Month"
         case .year: "Year"
-        case .subjects: "Subjects"
         case .records: "Records"
+        case .goals: "Goals"
         }
     }
 
@@ -23,25 +26,25 @@ enum StatsSection: String, CaseIterable, Identifiable {
         case .week: "calendar.day.timeline.left"
         case .month: "calendar"
         case .year: "square.grid.4x3.fill"
-        case .subjects: "books.vertical"
         case .records: "trophy"
+        case .goals: "checklist"
         }
     }
 }
 
-enum SubjectScope: String, CaseIterable, Identifiable {
-    case week, month, year, all
+enum RecordsTab: String, CaseIterable, Identifiable {
+    case focus, goals
 
     var id: String { rawValue }
-    var title: String { self == .all ? "All Time" : rawValue.capitalized }
+    var title: String { rawValue.capitalized }
 }
 
 /// Navigation state and cached aggregates for the Stats window.
 @Observable
 final class StatsModel {
     var section: StatsSection = .today
-    var anchor = Date.now
-    var subjectScope: SubjectScope = .month
+    var anchor = StudyDay.today
+    var recordsTab: RecordsTab = .focus
 
     private(set) var days: [Date: DayStats] = [:]
     private(set) var goalSeconds: Double = 0
@@ -49,6 +52,9 @@ final class StatsModel {
     private(set) var isLoaded = false
 
     let calendar = Calendar.current
+
+    /// "Today" for the shown section: goals close at midnight, everything else at 4 AM.
+    var currentDay: Date { section == .goals ? calendar.startOfDay(for: .now) : StudyDay.today }
 
     var calculator: StatsCalculator {
         StatsCalculator(calendar: calendar, goalSeconds: goalSeconds, goalHistory: goalHistory)
@@ -72,15 +78,8 @@ final class StatsModel {
         switch section {
         case .today: .day
         case .week: .weekOfYear
-        case .month: .month
+        case .month, .goals: .month
         case .year: .year
-        case .subjects:
-            switch subjectScope {
-            case .week: .weekOfYear
-            case .month: .month
-            case .year: .year
-            case .all: nil
-            }
         case .records: nil
         }
     }
@@ -96,8 +95,8 @@ final class StatsModel {
     }
 
     private var allTime: DateInterval {
-        let first = days.keys.min() ?? calendar.startOfDay(for: .now)
-        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
+        let first = days.keys.min() ?? StudyDay.today
+        let end = calendar.date(byAdding: .day, value: 1, to: StudyDay.today) ?? .now
         return DateInterval(start: first, end: max(end, first))
     }
 
@@ -105,12 +104,12 @@ final class StatsModel {
 
     var canGoForward: Bool {
         guard let component, let next = calendar.date(byAdding: component, value: 1, to: anchor) else { return false }
-        return calculator.interval(component, containing: next).start <= .now
+        return calculator.interval(component, containing: next).start <= currentDay
     }
 
     var isAtToday: Bool {
         guard let component else { return true }
-        return calendar.isDate(anchor, equalTo: .now, toGranularity: component)
+        return calendar.isDate(anchor, equalTo: currentDay, toGranularity: component)
     }
 
     func move(_ delta: Int) {
@@ -119,14 +118,15 @@ final class StatsModel {
         anchor = date
     }
 
-    func goToToday() { anchor = .now }
+    func goToToday() { anchor = currentDay }
 
     var periodTitle: String {
         let interval = interval
         switch component {
         case .day:
-            if calendar.isDateInToday(anchor) { return "Today" }
-            if calendar.isDateInYesterday(anchor) { return "Yesterday" }
+            if calendar.isDate(anchor, inSameDayAs: StudyDay.today) { return "Today" }
+            if let yesterday = calendar.date(byAdding: .day, value: -1, to: StudyDay.today),
+               calendar.isDate(anchor, inSameDayAs: yesterday) { return "Yesterday" }
             return anchor.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         case .weekOfYear:
             let last = calendar.date(byAdding: .day, value: -1, to: interval.end) ?? interval.end
@@ -212,6 +212,15 @@ enum Comparison {
         let diff = current - previous
         if diff == 0 { return StatCard.Delta(text: "Same as \(label)", isPositive: false) }
         return StatCard.Delta(text: "\(diff > 0 ? "▲" : "▼") \(abs(diff)) pts vs \(label)", isPositive: diff > 0)
+    }
+
+    /// Compared to one decimal, as shown on the card.
+    static func rating(_ current: Double?, _ previous: Double?, label: String) -> StatCard.Delta? {
+        guard !label.isEmpty, let current, let previous else { return nil }
+        let diff = ((current * 10).rounded() - (previous * 10).rounded()) / 10
+        if diff == 0 { return StatCard.Delta(text: "Same as \(label)", isPositive: false) }
+        return StatCard.Delta(text: "\(diff > 0 ? "▲" : "▼") \(abs(diff).formatted(.number.precision(.fractionLength(1)))) vs \(label)",
+                              isPositive: diff > 0)
     }
 
     /// Fewer slips is better.

@@ -54,7 +54,7 @@ extension Color {
     static let breakTint = Color.green
     static let warningTint = Color.orange
     static let targetMet = Color.green
-    static let targetMissed = Color.orange
+    static let targetMissed = Color.red
 }
 
 /// Formatting helpers shared by every screen.

@@ -21,6 +21,12 @@ struct PopoverRootView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
+            // Kept off the running-session screen so it stays calm.
+            if engine.focusRun == nil {
+                Divider()
+                DailyGoalsSection()
+            }
+
             Divider()
             PopoverFooter()
         }
@@ -74,8 +80,11 @@ struct TodaySummaryRow: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let focus = store.focusSeconds(on: context.date) + (engine.focusRun?.focused(at: context.date) ?? 0)
-            let goal = prefs.targetSeconds(on: context.date)
+            let day = StudyDay.of(context.date)
+            // A session running across 4 AM still belongs to the day it started in.
+            let running = engine.focusRun.flatMap { StudyDay.of($0.startedAt) == day ? $0.focused(at: context.date) : nil }
+            let focus = store.focusSeconds(onDay: day) + (running ?? 0)
+            let goal = prefs.targetSeconds(on: day)
             let reached = goal > 0 && focus >= goal
             HStack(spacing: Spacing.m) {
                 ProgressRing(progress: goal > 0 ? focus / goal : 0, lineWidth: 4)
@@ -83,7 +92,7 @@ struct TodaySummaryRow: View {
                     .shadow(color: Color.focusTint.opacity(glow ? 0.7 : 0), radius: glow ? 8 : 0)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reached ? "Daily target met"
-                         : prefs.goalHistory.isOverridden(context.date) ? "Today · target changed" : "Today")
+                         : prefs.goalHistory.isOverridden(day) ? "Today · target changed" : "Today")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text("\(Fmt.duration(focus)) of \(Fmt.duration(goal))")
@@ -96,7 +105,7 @@ struct TodaySummaryRow: View {
             }
             .accessibilityElement(children: .contain)
             .onChange(of: reached, initial: true) { _, isReached in
-                celebrateIfNeeded(isReached, now: context.date)
+                celebrateIfNeeded(isReached, day: day)
             }
         }
     }
@@ -106,10 +115,10 @@ struct TodaySummaryRow: View {
             .streak(dayTotals: store.dayTotals, today: date)
     }
 
-    private func celebrateIfNeeded(_ reached: Bool, now: Date) {
+    private func celebrateIfNeeded(_ reached: Bool, day: Date) {
         guard reached else { return }
-        if let day = prefs.goalCelebratedDay, Calendar.current.isDate(day, inSameDayAs: now) { return }
-        prefs.goalCelebratedDay = now
+        if let last = prefs.goalCelebratedDay, Calendar.current.isDate(last, inSameDayAs: day) { return }
+        prefs.goalCelebratedDay = day
         withAnimation(.easeInOut(duration: 0.8)) { glow = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
             withAnimation(.easeInOut(duration: 1.2)) { glow = false }

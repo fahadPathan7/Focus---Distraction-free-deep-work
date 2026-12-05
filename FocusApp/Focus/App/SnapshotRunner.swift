@@ -46,7 +46,7 @@ enum SnapshotRunner {
         let pending = PendingRating(sessionID: UUID(), subjectID: math, focusedSeconds: 2700, continuedSlips: 1, completed: true)
         var jobs: [Job] = [
             Job(name: "popover-idle", prepare: { engine.debugSet(phase: .idle) }) { AnyView(env.inject(PopoverRootView())) },
-            Job(name: "popover-default-40", prepare: { env.prefs.focusPresets[3] = 40; env.prefs.defaultBreakIndex = 2 }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-picked", prepare: { env.prefs.lastSessionMinutes = 30; env.prefs.lastBreakMinutes = Preferences.noBreak }) { AnyView(env.inject(PopoverRootView())) },
             Job(name: "popover-focusing", prepare: { engine.debugSet(phase: .focusing(run(12.75))) }) { AnyView(env.inject(PopoverRootView())) },
             Job(name: "popover-paused", prepare: { engine.debugSet(phase: .focusing(run(30, paused: true))) }) { AnyView(env.inject(PopoverRootView())) },
             Job(name: "popover-break", prepare: {
@@ -92,6 +92,44 @@ enum SnapshotRunner {
                 let breakdown = Scoring.dayBreakdown(sessions: today.map(\.scored), slips: 2)!
                 return AnyView(ScoreBreakdownView(breakdown: breakdown, sessions: today,
                                                   expanded: Set(ScoreBreakdownView.Part.allCases)).padding())
+            },
+            Job(name: "popover-goals-ticked", prepare: {
+                engine.debugSet(phase: .idle)
+                for habit in env.prefs.habitBook.current.prefix(3) { env.prefs.habitBook.toggle(habit.id, on: .now) }
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "goal-colours", size: CGSize(width: 760, height: 900), prepare: {
+                let calendar = Calendar.current
+                let today = calendar.startOfDay(for: .now)
+                guard let first = calendar.date(byAdding: .day, value: -4, to: today) else { return }
+                var book = HabitBook.starter(on: first)
+                for (offset, count) in [5, 4, 3, 0].enumerated() {
+                    guard let day = calendar.date(byAdding: .day, value: offset, to: first) else { continue }
+                    for habit in book.current.prefix(count) { book.toggle(habit.id, on: day, now: day) }
+                }
+                env.prefs.habitBook = book
+            }) { AnyView(env.inject(StatsView(initialSection: .goals))) },
+            Job(name: "records-tall", size: CGSize(width: 980, height: 1300)) {
+                AnyView(env.inject(StatsView(initialSection: .records)))
+            },
+            Job(name: "today-tall", size: CGSize(width: 980, height: 1050)) {
+                AnyView(env.inject(StatsView(initialSection: .today)))
+            },
+            Job(name: "records-goals", size: CGSize(width: 980, height: 800)) {
+                AnyView(env.inject(StatsView(initialSection: .records, recordsTab: .goals)))
+            },
+            Job(name: "year-tall", size: CGSize(width: 980, height: 1250)) {
+                AnyView(env.inject(StatsView(initialSection: .year)))
+            },
+            Job(name: "long-topics", size: CGSize(width: 520, height: 900)) {
+                let names = ["Organic Chemistry Revision and Practice", "International Economics Coursework Notes",
+                             "Mathematics", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Academic",
+                             "Software Engineering Interview Prep", "Reading", "Thesis Literature Review Chapter Two"]
+                let colors: [Color] = [.pink, .blue, .green, .orange, .purple, .red, .teal, .indigo]
+                return AnyView(VStack(spacing: 20) {
+                    ForEach([2, 5, 8], id: \.self) { count in
+                        SubjectBarChart(items: (0..<count).map { (id: UUID(), name: names[$0], color: colors[$0], seconds: Double(9 - $0) * 3600) })
+                    }
+                }.padding())
             },
             Job(name: "onboarding") { AnyView(env.inject(OnboardingView {})) },
         ]

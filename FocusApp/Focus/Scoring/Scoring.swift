@@ -24,6 +24,22 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     var scored: ScoredSession { ScoredSession(seconds: focusedSeconds, rating: rating, stretches: stretches) }
 }
 
+/// A study day runs from 4 AM to 4 AM, so a late night counts for the day it began on.
+/// Focus time, scores and targets use it. Daily goals use the plain calendar day instead.
+nonisolated enum StudyDay {
+    static let resetHour = 4
+
+    /// The study day `moment` belongs to, as that day's midnight.
+    static func of(_ moment: Date, calendar: Calendar = .current) -> Date {
+        let day = calendar.startOfDay(for: moment)
+        guard calendar.component(.hour, from: moment) < resetHour,
+              let previous = calendar.date(byAdding: .day, value: -1, to: day) else { return day }
+        return calendar.startOfDay(for: previous)
+    }
+
+    static var today: Date { of(.now) }
+}
+
 /// The part of a session the score needs.
 nonisolated struct ScoredSession: Hashable, Sendable {
     var seconds: Double
@@ -213,11 +229,11 @@ nonisolated struct StatsCalculator: Sendable {
         goalHistory.map { Double($0.minutes(on: day, calendar: calendar) * 60) } ?? goalSeconds
     }
 
-    /// Groups sessions by the local day they **started** on.
+    /// Groups sessions by the study day they **started** in.
     func dayMap(_ snapshots: [SessionSnapshot]) -> [Date: DayStats] {
         var map: [Date: DayStats] = [:]
         for s in snapshots {
-            let day = calendar.startOfDay(for: s.startedAt)
+            let day = StudyDay.of(s.startedAt, calendar: calendar)
             var stats = map[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day))
             stats.focusSeconds += s.focusedSeconds
             stats.sessionCount += 1
@@ -250,7 +266,7 @@ nonisolated struct StatsCalculator: Sendable {
     /// Totals for a period. The score averages day scores from the first day you used the app
     /// (earlier days don't count against you) up to `today`.
     func summary(in interval: DateInterval, days: [Date: DayStats], today: Date) -> PeriodSummary {
-        let todayStart = calendar.startOfDay(for: today)
+        let todayStart = StudyDay.of(today, calendar: calendar)
         let firstDay = days.keys.min() ?? todayStart
         let all = series(in: interval, days: days)
         var summary = PeriodSummary()
@@ -291,7 +307,7 @@ nonisolated struct StatsCalculator: Sendable {
     func streak(dayTotals: [Date: Double], today: Date) -> StreakInfo {
         let metDays = Set(dayTotals.filter { goalMet($0.value, on: $0.key) }.keys)
         var info = StreakInfo()
-        let todayStart = calendar.startOfDay(for: today)
+        let todayStart = StudyDay.of(today, calendar: calendar)
 
         var cursor = metDays.contains(todayStart)
             ? todayStart

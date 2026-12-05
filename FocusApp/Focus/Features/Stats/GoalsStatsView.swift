@@ -1,0 +1,156 @@
+import SwiftUI
+
+/// The Goals tab: average completion, one month of daily goals and the selected day's checklist.
+struct GoalsStatsView: View {
+    @Environment(StatsModel.self) private var model
+    @Environment(Preferences.self) private var prefs
+    @State private var picked: Date?
+
+    private var calendar: Calendar { model.calendar }
+
+    var body: some View {
+        let book = prefs.habitBook
+        let today = calendar.startOfDay(for: .now)
+        let interval = model.interval
+        let first = book.firstDay(calendar: calendar) ?? today
+        let monthDays = model.series(interval).map(\.day)
+        let tracked = monthDays.filter { $0 >= first && $0 <= today }
+        let month = book.tally(tracked, calendar: calendar)
+        let todayProgress = book.progress(on: today, calendar: calendar)
+        let week = book.tally(in: model.calculator.interval(.weekOfYear, containing: today), today: today, calendar: calendar)
+        let year = book.tally(in: model.calculator.interval(.year, containing: interval.start), today: today,
+                              calendar: calendar)
+        let monthName = interval.start.formatted(.dateTime.month(.wide))
+        let yearName = interval.start.formatted(.dateTime.year())
+        // The picked day while it's in the shown month; otherwise today or the month's last tracked day.
+        let selected = picked.flatMap { tracked.contains($0) ? $0 : nil }
+            ?? (tracked.contains(today) ? today : tracked.last)
+
+        VStack(alignment: .leading, spacing: Spacing.xl) {
+            HStack(spacing: Spacing.m) {
+                StatCard(title: "Today", value: "\(HabitBook.percent(done: todayProgress.done, total: todayProgress.total))%",
+                         systemImage: "checklist", delta: nil)
+                StatCard(title: "This week", value: week.percentText, systemImage: "calendar.day.timeline.left",
+                         delta: .init(text: "Average per day", isPositive: false))
+                StatCard(title: monthName, value: month.percentText, systemImage: "calendar",
+                         delta: .init(text: "\(month.perfectDays) perfect day\(month.perfectDays == 1 ? "" : "s")",
+                                      isPositive: month.perfectDays > 0))
+                StatCard(title: yearName, value: year.percentText, systemImage: "square.grid.4x3.fill",
+                         delta: .init(text: "Average per day", isPositive: false))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack(alignment: .top, spacing: Spacing.m) {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    SectionHeader(title: "Month", subtitle: "Click a day to see it. Past days are final.")
+                    GoalMonthGrid(days: monthDays, tracked: Set(tracked), selected: selected) { picked = $0 }
+                    GoalColorLegend()
+                }
+                .card()
+
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    if let selected {
+                        SectionHeader(title: title(for: selected), subtitle: nil)
+                        GoalChecklist(day: selected)
+                    } else {
+                        SectionHeader(title: "Nothing to show", subtitle: "No goals were tracked in this month.")
+                    }
+                }
+                .card()
+            }
+        }
+    }
+
+    private func title(for day: Date) -> String {
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+}
+
+/// A calendar month; each tracked day shows its percentage, coloured by `GoalDayStatus`.
+private struct GoalMonthGrid: View {
+    @Environment(Preferences.self) private var prefs
+    var days: [Date]
+    var tracked: Set<Date>
+    var selected: Date?
+    var onSelect: (Date) -> Void
+
+    var body: some View {
+        let calendar = Calendar.current
+        let symbols = calendar.shortWeekdaySymbols
+        let leading = days.first.map { (calendar.component(.weekday, from: $0) - calendar.firstWeekday + 7) % 7 } ?? 0
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+            ForEach(0..<7, id: \.self) { column in
+                Text(symbols[(calendar.firstWeekday - 1 + column) % 7])
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(0..<leading, id: \.self) { _ in Color.clear.frame(height: 38) }
+            ForEach(days, id: \.self) { day in
+                cell(day, calendar: calendar)
+            }
+        }
+    }
+
+    @ViewBuilder private func cell(_ day: Date, calendar: Calendar) -> some View {
+        let isTracked = tracked.contains(day)
+        let progress = prefs.habitBook.progress(on: day, calendar: calendar)
+        let status = GoalDayStatus(done: progress.done, total: progress.total,
+                                   isClosed: !calendar.isDateInToday(day))
+        let fill = isTracked ? status.color : GoalDayStatus.open.color
+        let content = VStack(spacing: 1) {
+            Text("\(calendar.component(.day, from: day))")
+                .font(.callout.weight(calendar.isDateInToday(day) ? .bold : .regular))
+            Text(isTracked ? "\(HabitBook.percent(done: progress.done, total: progress.total))%" : " ")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
+        .frame(maxWidth: .infinity)
+        .frame(height: 38)
+        .background(fill, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+                .strokeBorder(day == selected ? Color.focusTint : .clear, lineWidth: 2)
+        )
+        .opacity(isTracked ? 1 : 0.4)
+
+        if isTracked {
+            Button { onSelect(day) } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .handCursor()
+                .accessibilityLabel("\(day.formatted(.dateTime.month().day())), \(HabitBook.percent(done: progress.done, total: progress.total)) percent done")
+        } else {
+            content
+        }
+    }
+}
+
+private extension GoalDayStatus {
+    var color: Color {
+        switch self {
+        case .all: Color.targetMet.opacity(0.45)
+        case .most: Color.orange.opacity(0.45)
+        case .missed: Color.red.opacity(0.32)
+        case .open: Color.primary.opacity(0.05)
+        }
+    }
+}
+
+private struct GoalColorLegend: View {
+    var body: some View {
+        FlowLayout(spacing: Spacing.m, lineSpacing: Spacing.xs) {
+            item(.all, "100%")
+            item(.most, "Over 50%")
+            item(.missed, "50% or less")
+        }
+    }
+
+    private func item(_ status: GoalDayStatus, _ label: String) -> some View {
+        HStack(spacing: Spacing.xs) {
+            RoundedRectangle(cornerRadius: 3).fill(status.color).frame(width: 10, height: 10)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

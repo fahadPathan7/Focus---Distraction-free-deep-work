@@ -97,12 +97,10 @@ struct BreakOverView: View {
             .background(Color.primary.opacity(0.06), in: Capsule())
 
             row("Length") {
-                LengthPicker(selection: $length, presets: focusOptions, defaultMinutes: lastMinutes,
-                             showsCustom: false, defaultLabel: "last used")
+                LengthPicker(selection: $length, presets: focusOptions, showsCustom: false)
             }
             row("Break after") {
-                LengthPicker(selection: $rest, presets: breakOptions, defaultMinutes: lastBreak,
-                             showsCustom: false, defaultLabel: "last used", showsNone: true)
+                LengthPicker(selection: $rest, presets: breakOptions, showsCustom: false, showsNone: true)
             }
 
             HStack(spacing: Spacing.s) {

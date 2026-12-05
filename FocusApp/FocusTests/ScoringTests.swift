@@ -227,28 +227,29 @@ struct PreferencesTests {
         try body(defaults)
     }
 
-    @Test func standardBoxesAndDefaults() throws {
+    @Test func standardBoxesAndFirstPicks() throws {
         try withDefaults { defaults in
             let prefs = Preferences(defaults: defaults)
             #expect(prefs.focusPresets == [20, 30, 45, 50, 60])
-            #expect(prefs.defaultSessionMinutes == 50)
             #expect(prefs.breakPresets == [5, 10, 15, 20, 30])
-            #expect(prefs.defaultBreakMinutes == 10)
+            #expect(prefs.lastSessionMinutes == 50 && !prefs.lastLengthIsCustom)
             #expect(prefs.lastBreakMinutes == 10)
         }
     }
 
-    @Test func editedBoxesAndDefaultSurviveReload() throws {
+    @Test func editedBoxesAndPicksSurviveReload() throws {
         try withDefaults { defaults in
             let prefs = Preferences(defaults: defaults)
             prefs.focusPresets[0] = 25
-            prefs.defaultFocusIndex = 0
-            prefs.defaultBreakIndex = 2
-            prefs.lastSessionMinutes = 30
+            prefs.lastSessionMinutes = 35
+            prefs.lastLengthIsCustom = true
+            prefs.lastBreakMinutes = 15
+            prefs.goalsExpanded = false
             let reloaded = Preferences(defaults: defaults)
             #expect(reloaded.focusPresets == [25, 30, 45, 50, 60])
-            #expect(reloaded.defaultSessionMinutes == 25)
-            #expect(reloaded.defaultBreakMinutes == 15)
+            #expect(reloaded.lastSessionMinutes == 35 && reloaded.lastLengthIsCustom)
+            #expect(reloaded.lastBreakMinutes == 15)
+            #expect(!reloaded.goalsExpanded)
         }
     }
 
@@ -257,23 +258,16 @@ struct PreferencesTests {
             defaults.set(120, forKey: "pref.lastSessionMinutes")
             defaults.set([5, 30, 45, 50, 200], forKey: "pref.focusPresets")
             defaults.set([1, 10, 99], forKey: "pref.breakPresets")
-            defaults.set(9, forKey: "pref.defaultFocusIndex") // invalid → standard
             let prefs = Preferences(defaults: defaults)
             #expect(prefs.lastSessionMinutes == 90)
             #expect(prefs.focusPresets == [15, 30, 45, 50, 90])
             #expect(prefs.breakPresets == [5, 10, 30, 20, 30]) // three saved boxes gain 20 and 30
-            #expect(prefs.defaultSessionMinutes == 50)
         }
     }
 
-    @Test func olderSingleDefaultsPickTheMatchingBox() throws {
-        try withDefaults { defaults in
-            defaults.set(30, forKey: "pref.defaultSessionMinutes")
-            defaults.set(15, forKey: "pref.breakMinutes")
-            let prefs = Preferences(defaults: defaults)
-            #expect(prefs.defaultSessionMinutes == 30)
-            #expect(prefs.defaultBreakMinutes == 15)
-        }
+    @Test func editedBoxSelectsTheNearestLength() {
+        #expect(Preferences.nearest(45, in: [20, 30, 40, 50, 60]) == 40)
+        #expect(Preferences.nearest(30, in: [20, 30, 45]) == 30)
     }
 
     @Test func noBreakChoiceSurvivesReload() throws {

@@ -5,9 +5,10 @@ struct StatsView: View {
     @Environment(Preferences.self) private var prefs
     @State private var model: StatsModel
 
-    init(initialSection: StatsSection = .today) {
+    init(initialSection: StatsSection = .today, recordsTab: RecordsTab = .focus) {
         let model = StatsModel()
         model.section = initialSection
+        model.recordsTab = recordsTab
         _model = State(initialValue: model)
     }
 
@@ -18,6 +19,9 @@ struct StatsView: View {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(StatsSection.allCases) { section in
+                        if section.startsGroup {
+                            Divider().padding(.horizontal, Spacing.s).padding(.vertical, Spacing.xs)
+                        }
                         SidebarRow(section: section, isSelected: model.section == section) {
                             model.section = section
                         }
@@ -53,8 +57,8 @@ struct StatsView: View {
             case .today: TodayStatsView()
             case .week, .month: PeriodStatsView()
             case .year: YearStatsView()
-            case .subjects: SubjectsStatsView()
             case .records: RecordsView()
+            case .goals: GoalsStatsView()
             }
         }
     }
@@ -153,46 +157,44 @@ private struct SidebarRow: View {
     }
 }
 
+/// Today's cards, beside the ring that already shows focus time.
 struct SummaryCards: View {
     var summary: PeriodSummary
     var previous: PeriodSummary?
     var previousLabel: String
-    var columns = 4
-    var showsTargets = false
-    /// Today only: pause count and longest unbroken stretch.
-    var pauses: Int?
-    var longestStretch: Double?
+    var pauses: Int
+    var longestStretch: Double
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: columns),
-                  spacing: Spacing.m) {
-            StatCard(title: "Focus time", value: Fmt.duration(summary.focusSeconds), systemImage: "clock",
-                     delta: previous.flatMap { Comparison.time(summary.focusSeconds, $0.focusSeconds, label: previousLabel) })
-            if showsTargets {
-                StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
-                         systemImage: "target", delta: nil)
+        VStack(spacing: Spacing.m) {
+            row {
+                StatCard(title: "Score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
+                         delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: previousLabel) })
+                StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star",
+                         delta: previous.flatMap { Comparison.rating(summary.averageRating, $0.averageRating, label: previousLabel) })
+                StatCard(title: "Slips", value: "\(summary.slips)", systemImage: "arrow.uturn.right",
+                         delta: previous.flatMap { Comparison.slips(summary.slips, $0.slips, label: previousLabel) })
             }
-            StatCard(title: "Score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
-                     delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: previousLabel) })
-            StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
-            StatCard(title: "Slips", value: "\(summary.slips)", systemImage: "arrow.uturn.right",
-                     delta: previous.flatMap { Comparison.slips(summary.slips, $0.slips, label: previousLabel) })
-            if let pauses {
+            row {
                 StatCard(title: "Pauses", value: "\(pauses)", systemImage: "pause.circle",
                          delta: .init(text: "1 minute or longer", isPositive: false))
-            }
-            if let longestStretch {
                 StatCard(title: "Longest stretch", value: Fmt.duration(longestStretch), systemImage: "timer",
                          delta: .init(text: "Without a pause", isPositive: false))
+                StatCard(title: "Sessions", value: "\(summary.sessions)", systemImage: "square.stack", delta: nil)
             }
         }
+    }
+
+    private func row(@ViewBuilder _ cards: () -> some View) -> some View {
+        HStack(spacing: Spacing.m, content: cards)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 extension HistoryStore {
-    /// Name + color for chart legends, including "No subject".
+    /// Name + color for chart legends, including "No topic".
     func legend(for id: UUID?) -> (name: String, color: Color) {
-        guard let subject = subject(id) else { return ("No subject", .gray) }
+        guard let subject = subject(id) else { return ("No topic", .gray) }
         return (subject.name, subject.color.color)
     }
 }

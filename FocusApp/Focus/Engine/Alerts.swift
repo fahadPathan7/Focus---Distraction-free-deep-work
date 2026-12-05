@@ -9,9 +9,12 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
         static let breakEnd = "break-end"
     }
 
-    var subjectName: (UUID) -> String = { _ in "your subject" }
+    var subjectName: (UUID) -> String = { _ in "your topic" }
     /// Whether the running session is followed by a break.
     var hasBreak: () -> Bool = { true }
+    /// The evening goals reminder was clicked.
+    var onOpenGoals: () -> Void = {}
+    private static let goalPrefix = "daily-goals-"
 
     private var center: UNUserNotificationCenter { .current() }
 
@@ -41,6 +44,20 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
         add(ID.breakEnd, content, at: date)
     }
 
+    /// Replaces the pending goal reminders. `todayLeft` names what is still unticked today.
+    func scheduleGoalReminders(at dates: [Date], todayLeft: [String]) {
+        let prefix = Self.goalPrefix
+        center.removePendingNotificationRequests(withIdentifiers: (0..<7).map { prefix + String($0) })
+        for (index, date) in dates.prefix(7).enumerated() {
+            let content = UNMutableNotificationContent()
+            content.title = "Daily goals"
+            content.body = Calendar.current.isDateInToday(date) && !todayLeft.isEmpty
+                ? "Still to tick: \(todayLeft.joined(separator: ", "))"
+                : "Tick off today's goals."
+            add(prefix + String(index), content, at: date)
+        }
+    }
+
     func cancelAll() {
         center.removePendingNotificationRequests(withIdentifiers: [ID.focus, ID.breakEnd])
     }
@@ -56,6 +73,12 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.notification.request.identifier.hasPrefix("daily-goals-") else { return }
+        await MainActor.run { onOpenGoals() }
     }
 }
 

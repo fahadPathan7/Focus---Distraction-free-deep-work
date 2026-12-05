@@ -3,12 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsTab: CaseIterable {
-    case general, subjects, distractions, data
+    case general, goals, subjects, distractions, data
 
     var title: String {
         switch self {
         case .general: "General"
-        case .subjects: "Subjects"
+        case .goals: "Goals"
+        case .subjects: "Topics"
         case .distractions: "Distractions"
         case .data: "Data"
         }
@@ -17,7 +18,8 @@ enum SettingsTab: CaseIterable {
     /// Fixed content height per tab, so the window can animate to it before the tab draws.
     var height: CGFloat {
         switch self {
-        case .general: 770
+        case .general: 810
+        case .goals: 600
         case .subjects: 460
         case .distractions: 580
         case .data: 300
@@ -27,6 +29,7 @@ enum SettingsTab: CaseIterable {
     var systemImage: String {
         switch self {
         case .general: "gearshape"
+        case .goals: "checklist"
         case .subjects: "books.vertical"
         case .distractions: "hourglass"
         case .data: "externaldrive"
@@ -36,6 +39,7 @@ enum SettingsTab: CaseIterable {
     @ViewBuilder var view: some View {
         switch self {
         case .general: GeneralSettingsView()
+        case .goals: GoalSettingsView()
         case .subjects: SubjectsSettingsView()
         case .distractions: DistractionsSettingsView()
         case .data: DataSettingsView()
@@ -43,60 +47,40 @@ enum SettingsTab: CaseIterable {
     }
 }
 
-/// A row of editable length boxes (minutes); the highlighted one is the default.
+/// A row of editable length boxes (minutes), offered as the menu's buttons.
 struct PresetBoxes: View {
     var title: String
     @Binding var values: [Int]
-    @Binding var defaultIndex: Int
     var range: ClosedRange<Int>
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                Spacer()
-                Text("Default \(values[min(max(0, defaultIndex), values.count - 1)]) min")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-            }
+            Text(title)
             HStack(spacing: Spacing.s) {
                 ForEach(values.indices, id: \.self) { index in
-                    LengthBox(value: $values[index], isDefault: index == defaultIndex, range: range) {
-                        withAnimation(Motion.quick) { defaultIndex = index }
-                    }
+                    LengthBox(value: $values[index], range: range)
                 }
             }
         }
         .padding(.vertical, Spacing.xs)
         .animation(Motion.quick, value: values)
-        .animation(Motion.quick, value: defaultIndex)
     }
 }
 
-/// One box: click the number to make it the default; the arrows on its edge change it by 5.
+/// One box; the arrows on its edge change it by 5.
 private struct LengthBox: View {
     @Binding var value: Int
-    var isDefault: Bool
     var range: ClosedRange<Int>
-    var onSelect: () -> Void
 
     @State private var hovered = false
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: onSelect) {
-                Text("\(value)")
-                    .font(.system(.body, design: .rounded, weight: isDefault ? .bold : .semibold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(isDefault ? Color.focusTint : .primary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .handCursor()
-            .help(isDefault ? "\(value) min is your default" : "Make \(value) min the default")
+            Text("\(value)")
+                .font(.system(.body, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity)
 
             VStack(spacing: 0) {
                 arrow("chevron.up", delta: Preferences.lengthStep, enabled: value < range.upperBound)
@@ -106,16 +90,11 @@ private struct LengthBox: View {
             .padding(.trailing, 2)
         }
         .frame(width: 72, height: 34)
-        .background(background, in: RoundedRectangle(cornerRadius: Radius.chip + 2, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.chip + 2, style: .continuous)
-                .strokeBorder(isDefault ? Color.focusTint.opacity(0.7) : .clear, lineWidth: 1)
-        )
+        .background(Color.primary.opacity(hovered ? 0.09 : 0.06),
+                    in: RoundedRectangle(cornerRadius: Radius.chip + 2, style: .continuous))
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(value) minutes\(isDefault ? ", default" : "")")
-        .accessibilityAddTraits(isDefault ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { onSelect() }
+        .accessibilityLabel("\(value) minutes")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: step(Preferences.lengthStep)
@@ -123,11 +102,6 @@ private struct LengthBox: View {
             @unknown default: break
             }
         }
-    }
-
-    private var background: Color {
-        if isDefault { return Color.focusTint.opacity(0.16) }
-        return Color.primary.opacity(hovered ? 0.09 : 0.06)
     }
 
     private func step(_ delta: Int) {
@@ -158,7 +132,7 @@ struct WeekTargets: View {
 
     var body: some View {
         let calendar = Calendar.current
-        let today = calendar.component(.weekday, from: .now)
+        let today = calendar.component(.weekday, from: StudyDay.today)
         let order = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 }
         HStack(spacing: 6) {
             ForEach(order, id: \.self) { weekday in
@@ -211,21 +185,20 @@ struct GeneralSettingsView: View {
                 Text("Daily targets")
             } footer: {
                 Text("Your usual target for each weekday. Changes apply from today. To change only today, "
-                     + "use the arrows next to Today in the menu.")
+                     + "use the arrows next to Today in the menu.\n"
+                     + "A study day resets at 4 AM: a session started before then counts for the day before.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section {
-                PresetBoxes(title: "Focus lengths", values: $prefs.focusPresets,
-                            defaultIndex: $prefs.defaultFocusIndex, range: Preferences.sessionRange)
-                PresetBoxes(title: "Break lengths", values: $prefs.breakPresets,
-                            defaultIndex: $prefs.defaultBreakIndex, range: Preferences.breakRange)
+                PresetBoxes(title: "Focus lengths", values: $prefs.focusPresets, range: Preferences.sessionRange)
+                PresetBoxes(title: "Break lengths", values: $prefs.breakPresets, range: Preferences.breakRange)
             } header: {
                 Text("Lengths")
             } footer: {
-                Text("In minutes. Click a number to make it the default; the arrows change it by 5.")
+                Text("The menu's buttons, in minutes; the arrows change a box by 5. The menu remembers what you picked last.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -321,18 +294,18 @@ struct SubjectsSettingsView: View {
         Form {
             Section {
                 if store.activeSubjects.isEmpty {
-                    Text("No subjects yet. Add the things you study.")
+                    Text("No topics yet. Add the things you study.")
                         .foregroundStyle(.secondary)
                 }
                 let subjects = store.activeSubjects
                 ForEach(Array(subjects.enumerated()), id: \.element.id) { index, subject in
                     SubjectRow(subject: subject, index: index, count: subjects.count)
                 }
-                AddRow(label: "Add subject", placeholder: "e.g. Biology", text: $newName, onAdd: add)
+                AddRow(label: "Add topic", placeholder: "e.g. Biology", text: $newName, onAdd: add)
             } header: {
-                Text("Subjects")
+                Text("Topics")
             } footer: {
-                Text("Use the arrows to change the order shown in the menu bar. Archiving keeps a subject's history in your stats.")
+                Text("Use the arrows to change the order shown in the menu bar. Archiving keeps a topic's history in your stats.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -612,6 +585,7 @@ private struct AppIcon: View {
 
 struct DataSettingsView: View {
     @Environment(HistoryStore.self) private var store
+    @Environment(Preferences.self) private var prefs
     @State private var showingReset = false
     @State private var confirmation = ""
 
@@ -643,7 +617,7 @@ struct DataSettingsView: View {
         .sheet(isPresented: $showingReset) {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 Text("Reset all data?").font(.headline)
-                Text("This deletes every session and subject. It can't be undone. Type RESET to confirm.")
+                Text("This deletes every session, topic and daily goal tick. It can't be undone. Type RESET to confirm.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("RESET", text: $confirmation)
@@ -654,6 +628,7 @@ struct DataSettingsView: View {
                         .handCursor()
                     Button("Delete Everything", role: .destructive) {
                         store.resetAll()
+                        prefs.habitBook.clearTicks()
                         showingReset = false
                         confirmation = ""
                     }

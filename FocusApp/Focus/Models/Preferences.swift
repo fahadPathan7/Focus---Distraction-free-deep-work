@@ -25,18 +25,15 @@ final class Preferences {
     private(set) var goalHistory: GoalHistory { didSet { store(goalHistory, Keys.goalHistory) } }
     /// The five focus-length boxes in Settings (each editable), shown as the popover's length buttons.
     var focusPresets: [Int] { didSet { defaults.set(focusPresets, forKey: Keys.focusPresets) } }
-    /// Which focus box is the default (selected when the popover opens).
-    var defaultFocusIndex: Int { didSet { defaults.set(defaultFocusIndex, forKey: Keys.defaultFocusIndex) } }
     /// The five break-length boxes in Settings.
     var breakPresets: [Int] { didSet { defaults.set(breakPresets, forKey: Keys.breakPresets) } }
-    var defaultBreakIndex: Int { didSet { defaults.set(defaultBreakIndex, forKey: Keys.defaultBreakIndex) } }
-    /// The length of the last session you started ("Start Next Session" repeats it).
+    /// The focus length last picked, which the menu keeps selected.
     var lastSessionMinutes: Int { didSet { defaults.set(lastSessionMinutes, forKey: Keys.lastSessionMinutes) } }
-    /// The break chosen for the last session started (`noBreak` for none); used when it ends.
+    /// Whether it was picked through "Custom".
+    var lastLengthIsCustom: Bool { didSet { defaults.set(lastLengthIsCustom, forKey: Keys.lastLengthIsCustom) } }
+    /// The break last picked (`noBreak` for none); it follows the session being run.
     var lastBreakMinutes: Int { didSet { defaults.set(lastBreakMinutes, forKey: Keys.lastBreakMinutes) } }
 
-    var defaultSessionMinutes: Int { focusPresets[min(max(0, defaultFocusIndex), focusPresets.count - 1)] }
-    var defaultBreakMinutes: Int { breakPresets[min(max(0, defaultBreakIndex), breakPresets.count - 1)] }
     var lastSubjectID: UUID? { didSet { defaults.set(lastSubjectID?.uuidString, forKey: Keys.lastSubject) } }
     var soundsOn: Bool { didSet { defaults.set(soundsOn, forKey: Keys.sounds) } }
     var hotKeyEnabled: Bool { didSet { defaults.set(hotKeyEnabled, forKey: Keys.hotKeyEnabled) } }
@@ -46,21 +43,31 @@ final class Preferences {
     var distractingApps: [DistractingApp] { didSet { store(distractingApps, Keys.apps) } }
     var distractingSites: [String] { didSet { defaults.set(distractingSites, forKey: Keys.sites) } }
 
+    // MARK: Daily goals (habits)
+
+    /// The goals list and ticks. Called `habitBook` to keep it apart from the focus-time targets.
+    var habitBook: HabitBook { didSet { store(habitBook, Keys.habits) } }
+    var goalReminderOn: Bool { didSet { defaults.set(goalReminderOn, forKey: Keys.goalReminderOn) } }
+    /// Minutes after midnight.
+    var goalReminderMinutes: Int { didSet { defaults.set(goalReminderMinutes, forKey: Keys.goalReminderMinutes) } }
+    /// Whether the menu shows the checklist or only its count.
+    var goalsExpanded: Bool { didSet { defaults.set(goalsExpanded, forKey: Keys.goalsExpanded) } }
+
     // MARK: Daily targets
 
-    func targetMinutes(on date: Date = .now) -> Int { goalHistory.minutes(on: date) }
-    func targetSeconds(on date: Date = .now) -> Double { Double(targetMinutes(on: date) * 60) }
+    func targetMinutes(on date: Date = StudyDay.today) -> Int { goalHistory.minutes(on: date) }
+    func targetSeconds(on date: Date = StudyDay.today) -> Double { Double(targetMinutes(on: date) * 60) }
 
     /// The default for a weekday (1 = Sunday), as it applies today.
-    func weekdayTarget(_ weekday: Int) -> Int { goalHistory.defaultMinutes(weekday: weekday, asOf: .now) }
+    func weekdayTarget(_ weekday: Int) -> Int { goalHistory.defaultMinutes(weekday: weekday, asOf: StudyDay.today) }
 
     /// Applies from today; earlier days keep their own target.
     func setWeekdayTarget(_ minutes: Int, weekday: Int) {
-        goalHistory.setDefault(clampTarget(minutes), weekday: weekday, from: .now)
+        goalHistory.setDefault(clampTarget(minutes), weekday: weekday, from: StudyDay.today)
     }
 
     /// Changes today only.
-    func setTodayTarget(_ minutes: Int) { goalHistory.setTarget(clampTarget(minutes), on: .now) }
+    func setTodayTarget(_ minutes: Int) { goalHistory.setTarget(clampTarget(minutes), on: StudyDay.today) }
 
     private func clampTarget(_ minutes: Int) -> Int {
         min(GoalHistory.range.upperBound, max(GoalHistory.range.lowerBound, minutes))
@@ -68,16 +75,15 @@ final class Preferences {
 
     /// Today's weekday default. Setting it applies to every day of the week (used by onboarding).
     var dailyGoalMinutes: Int {
-        get { weekdayTarget(Calendar.current.component(.weekday, from: .now)) }
+        get { weekdayTarget(Calendar.current.component(.weekday, from: StudyDay.today)) }
         set { for weekday in 1...7 { setWeekdayTarget(newValue, weekday: weekday) } }
     }
     var dailyGoalSeconds: Double { Double(dailyGoalMinutes * 60) }
 
     static let standardFocusPresets = [20, 30, 45, 50, 60]
-    static let standardFocusIndex = 3 // 50
     static let standardBreakPresets = [5, 10, 15, 20, 30]
-    static let standardBreakIndex = 1 // 10
     static let standardSessionMinutes = 50
+    static let standardBreakMinutes = 10
 
     static let breakRange = 5...30
     static let noBreak = 0
@@ -86,6 +92,11 @@ final class Preferences {
 
     /// The popover's buttons for a set of boxes: each length once, shortest first.
     static func menuOptions(_ presets: [Int]) -> [Int] { Array(Set(presets)).sorted() }
+
+    /// The box closest to a remembered length (its box may have been edited since).
+    static func nearest(_ value: Int, in presets: [Int]) -> Int {
+        presets.min { abs($0 - value) < abs($1 - value) } ?? value
+    }
 
     private static func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int {
         min(range.upperBound, max(range.lowerBound, value))
@@ -97,14 +108,6 @@ final class Preferences {
         guard let stored = defaults.array(forKey: key) as? [Int], !stored.isEmpty,
               stored.count <= standard.count else { return standard }
         return stored.map { clamp($0, range) } + standard.dropFirst(stored.count)
-    }
-
-    /// Stored default box; otherwise the box matching an older single default setting; otherwise the standard one.
-    private static func loadIndex(_ key: String, legacyKey: String, presets: [Int], standard: Int,
-                                  _ defaults: UserDefaults) -> Int {
-        if let index = defaults.object(forKey: key) as? Int, presets.indices.contains(index) { return index }
-        if let legacy = defaults.object(forKey: legacyKey) as? Int, let index = presets.firstIndex(of: legacy) { return index }
-        return standard
     }
 
     /// The next multiple of `step` in the direction of `delta`, kept inside `range` (47 → 50 up, 45 down).
@@ -126,19 +129,28 @@ final class Preferences {
         let history = Self.load(GoalHistory.self, Keys.goalHistory, defaults) ?? GoalHistory(minutes: goal)
         goalHistory = history
         if let data = try? JSONEncoder().encode(history) { defaults.set(data, forKey: Keys.goalHistory) }
+        if let book = Self.load(HabitBook.self, Keys.habits, defaults) {
+            habitBook = book
+        } else {
+            let starter = HabitBook.starter(on: .now)
+            habitBook = starter
+            // Only written when nothing was there, so unreadable data is never overwritten at launch.
+            if defaults.data(forKey: Keys.habits) == nil, let data = try? JSONEncoder().encode(starter) {
+                defaults.set(data, forKey: Keys.habits)
+            }
+        }
+        goalReminderOn = defaults.object(forKey: Keys.goalReminderOn) as? Bool ?? true
+        goalReminderMinutes = defaults.object(forKey: Keys.goalReminderMinutes) as? Int ?? 22 * 60
+        goalsExpanded = defaults.object(forKey: Keys.goalsExpanded) as? Bool ?? true
         let focusPresets = Self.loadPresets(Keys.focusPresets, defaults, standard: Self.standardFocusPresets,
                                             range: Self.sessionRange)
         let breakPresets = Self.loadPresets(Keys.breakPresets, defaults, standard: Self.standardBreakPresets,
                                             range: Self.breakRange)
         self.focusPresets = focusPresets
         self.breakPresets = breakPresets
-        defaultFocusIndex = Self.loadIndex(Keys.defaultFocusIndex, legacyKey: Keys.legacyDefaultSession,
-                                           presets: focusPresets, standard: Self.standardFocusIndex, defaults)
-        let breakIndex = Self.loadIndex(Keys.defaultBreakIndex, legacyKey: Keys.legacyBreak,
-                                        presets: breakPresets, standard: Self.standardBreakIndex, defaults)
-        defaultBreakIndex = breakIndex
         lastSessionMinutes = Self.clampSession(defaults.object(forKey: Keys.lastSessionMinutes) as? Int ?? Self.standardSessionMinutes)
-        let storedBreak = defaults.object(forKey: Keys.lastBreakMinutes) as? Int ?? breakPresets[breakIndex]
+        lastLengthIsCustom = defaults.bool(forKey: Keys.lastLengthIsCustom)
+        let storedBreak = defaults.object(forKey: Keys.lastBreakMinutes) as? Int ?? Self.standardBreakMinutes
         lastBreakMinutes = storedBreak == Self.noBreak ? Self.noBreak : Self.clamp(storedBreak, Self.breakRange)
         lastSubjectID = defaults.string(forKey: Keys.lastSubject).flatMap(UUID.init(uuidString:))
         soundsOn = defaults.object(forKey: Keys.sounds) as? Bool ?? true
@@ -175,16 +187,17 @@ final class Preferences {
     }
 
     private enum Keys {
+        static let habits = "pref.habits"
+        static let goalReminderOn = "pref.goalReminderOn"
+        static let goalReminderMinutes = "pref.goalReminderMinutes"
+        static let goalsExpanded = "pref.goalsExpanded"
         static let dailyGoal = "pref.dailyGoalMinutes"
         static let goalHistory = "pref.goalHistory"
         static let lastSessionMinutes = "pref.lastSessionMinutes"
         static let lastBreakMinutes = "pref.lastBreakMinutes"
+        static let lastLengthIsCustom = "pref.lastLengthIsCustom"
         static let focusPresets = "pref.focusPresets"
-        static let defaultFocusIndex = "pref.defaultFocusIndex"
         static let breakPresets = "pref.breakPresets"
-        static let defaultBreakIndex = "pref.defaultBreakIndex"
-        static let legacyDefaultSession = "pref.defaultSessionMinutes"
-        static let legacyBreak = "pref.breakMinutes"
         static let lastSubject = "pref.lastSubjectID"
         static let sounds = "pref.soundsOn"
         static let hotKeyEnabled = "pref.hotKeyEnabled"

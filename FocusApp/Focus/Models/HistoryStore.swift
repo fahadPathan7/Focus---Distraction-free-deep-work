@@ -8,7 +8,7 @@ import os
 final class HistoryStore: SessionRecorder {
     private(set) var subjects: [SubjectInfo] = []
     private(set) var snapshots: [SessionSnapshot] = []
-    /// Focus seconds per local day (by session start).
+    /// Focus seconds per study day (by session start).
     private(set) var dayTotals: [Date: Double] = [:]
     /// Bumped on every reload; observe it to refresh derived data.
     private(set) var revision = 0
@@ -35,9 +35,10 @@ final class HistoryStore: SessionRecorder {
         return subjects.first { $0.id == id }
     }
 
-    func subjectName(_ id: UUID?) -> String { subject(id)?.name ?? "No subject" }
+    func subjectName(_ id: UUID?) -> String { subject(id)?.name ?? "No topic" }
 
-    func focusSeconds(on day: Date) -> Double { dayTotals[calendar.startOfDay(for: day)] ?? 0 }
+    /// `day` is a calendar date; for "right now" pass `StudyDay.today`.
+    func focusSeconds(onDay day: Date) -> Double { dayTotals[calendar.startOfDay(for: day)] ?? 0 }
 
     // MARK: - Loading
 
@@ -48,7 +49,7 @@ final class HistoryStore: SessionRecorder {
             let sessions = try context.fetch(FetchDescriptor<FocusSession>(sortBy: [SortDescriptor(\.startedAt)]))
             snapshots = sessions.map(\.snapshot)
             var totals: [Date: Double] = [:]
-            for s in snapshots { totals[calendar.startOfDay(for: s.startedAt), default: 0] += s.focusedSeconds }
+            for s in snapshots { totals[StudyDay.of(s.startedAt, calendar: calendar), default: 0] += s.focusedSeconds }
             dayTotals = totals
             revision += 1
         } catch {
@@ -168,7 +169,7 @@ final class HistoryStore: SessionRecorder {
     func exportCSV() -> String {
         let date = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
         let time = Date.ISO8601FormatStyle(timeZone: .current).time(includingFractionalSeconds: false)
-        var lines = ["date,start,end,subject,planned_min,focused_min,completed,rating,slips,pauses"]
+        var lines = ["date,start,end,topic,planned_min,focused_min,completed,rating,slips,pauses"]
         for s in snapshots {
             let name = subjectName(s.subjectID).replacingOccurrences(of: "\"", with: "\"\"")
             lines.append([

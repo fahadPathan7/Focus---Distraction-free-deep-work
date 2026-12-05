@@ -85,7 +85,7 @@ struct OnboardingView: View {
     private var subjectsStep: some View {
         VStack(spacing: Spacing.l) {
             header("books.vertical", "What are you studying?",
-                   "Add one to five subjects. Each session is tagged with one, so you can see where your time goes.")
+                   "Add one to five topics. Each session is tagged with one, so you can see where your time goes.")
             HStack {
                 TextField("e.g. Math", text: $newSubject)
                     .textFieldStyle(.roundedBorder)
@@ -146,7 +146,7 @@ struct OnboardingView: View {
     private var readyStep: some View {
         VStack(spacing: Spacing.l) {
             header("checkmark.circle", "You're ready",
-                   "Focus lives in your menu bar. Click it (or press \(prefs.hotKey.display)), pick a subject, and press Return.")
+                   "Focus lives in your menu bar. Click it (or press \(prefs.hotKey.display)), pick a topic, and press Return.")
             Image(systemName: "arrow.up")
                 .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(Color.focusTint)

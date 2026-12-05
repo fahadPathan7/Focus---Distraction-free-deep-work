@@ -36,6 +36,7 @@ final class AppEnvironment {
     private let warningPanel = WarningPanelController()
     private var appWatcher: AppWatcher?
     private var wakeObserver: NSObjectProtocol?
+    private var dayObserver: NSObjectProtocol?
 
     convenience init() throws {
         try self.init(container: Persistence.makeContainer(), prefs: Preferences(),
@@ -57,6 +58,7 @@ final class AppEnvironment {
         chimes.isEnabled = { prefs.soundsOn }
         notifier.subjectName = { store.subjectName($0) }
         notifier.hasBreak = { prefs.lastBreakMinutes != Preferences.noBreak }
+        notifier.onOpenGoals = { [weak self] in self?.showPopover() }
         notifier.activate()
 
         let windows = WindowCoordinator(environment: self)
@@ -88,8 +90,17 @@ final class AppEnvironment {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.engine.tick() }
+            MainActor.assumeIsolated {
+                self?.engine.tick()
+                self?.updateGoalReminders()
+            }
         }
+        dayObserver = NotificationCenter.default.addObserver(
+            forName: .NSCalendarDayChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateGoalReminders() }
+        }
+        trackGoalReminders()
 
         if let recovery = engine.restorePersistedState() {
             askAboutRecovery(recovery)
@@ -167,6 +178,29 @@ final class AppEnvironment {
             .modelContainer(container)
     }
 
+    // MARK: - Goal reminders
+
+    /// Reschedules whenever the goals, ticks or reminder settings change.
+    private func trackGoalReminders() {
+        withObservationTracking {
+            updateGoalReminders()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.trackGoalReminders() }
+        }
+    }
+
+    private func updateGoalReminders() {
+        let now = Date.now
+        let book = prefs.habitBook
+        let list = book.habits(on: now)
+        let left = list.filter { !book.isDone($0, on: now) }.map { book.name(of: $0, on: now) }
+        let minutes = prefs.goalReminderMinutes
+        let dates = prefs.goalReminderOn && !book.current.isEmpty
+            ? HabitBook.reminderDates(now: now, minutesAfterMidnight: minutes, todayComplete: left.isEmpty)
+            : []
+        notifier.scheduleGoalReminders(at: dates, todayLeft: left)
+    }
+
     // MARK: - Popover
 
     func togglePopover() {
@@ -219,6 +253,7 @@ final class AppEnvironment {
                             focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
                             below: ratingPanel.visibleWindow) { minutes, breakMinutes in
             prefs.lastSessionMinutes = minutes
+            prefs.lastLengthIsCustom = !prefs.focusPresets.contains(minutes)
             prefs.lastBreakMinutes = breakMinutes
             engine.startFocus(subjectID: subjectID, minutes: minutes)
         }

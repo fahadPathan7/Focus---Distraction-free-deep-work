@@ -6,32 +6,27 @@ struct IdleView: View {
     @Environment(HistoryStore.self) private var store
     @Environment(Preferences.self) private var prefs
 
-    @State private var selectedSubject: UUID?
-    @State private var length: LengthSelection = .preset(Preferences.standardSessionMinutes)
-    @State private var customMinutes = Preferences.standardSessionMinutes
-    @State private var breakLength: LengthSelection = .preset(10)
-
     var body: some View {
+        @Bindable var prefs = prefs
         VStack(alignment: .leading, spacing: Spacing.l) {
             Text("Ready to focus")
                 .font(.title3.weight(.semibold))
 
-            section("Subject") {
-                SubjectPicker(selection: $selectedSubject)
+            section("Topic") {
+                SubjectPicker(selection: subjectSelection)
             }
 
             section("Length") {
                 VStack(alignment: .leading, spacing: Spacing.s) {
-                    LengthPicker(selection: $length,
-                                 presets: Preferences.menuOptions(prefs.focusPresets),
-                                 defaultMinutes: prefs.defaultSessionMinutes)
+                    LengthPicker(selection: lengthSelection,
+                                 presets: Preferences.menuOptions(prefs.focusPresets))
 
-                    if length == .custom {
+                    if prefs.lastLengthIsCustom {
                         HStack {
                             Text("Custom length")
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            MinutesField(minutes: $customMinutes)
+                            MinutesField(minutes: $prefs.lastSessionMinutes)
                         }
                         .transition(.opacity)
                     }
@@ -39,9 +34,8 @@ struct IdleView: View {
             }
 
             section("Break") {
-                LengthPicker(selection: $breakLength,
+                LengthPicker(selection: breakSelection,
                              presets: Preferences.menuOptions(prefs.breakPresets),
-                             defaultMinutes: prefs.defaultBreakMinutes,
                              showsCustom: false,
                              showsNone: true)
             }
@@ -57,54 +51,59 @@ struct IdleView: View {
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(resolvedSubject == nil)
-            .help(resolvedSubject == nil ? "Add a subject to start" : "Start a \(minutes)-minute session (Return)")
+            .help(resolvedSubject == nil ? "Add a topic to start" : "Start a \(minutes)-minute session (Return)")
 
             Divider()
             TodaySummaryRow()
         }
         .padding(Spacing.l)
-        .animation(Motion.quick, value: length)
-        .onAppear(perform: restoreChoices)
-        .onChange(of: prefs.defaultSessionMinutes) { _, newDefault in
-            length = .preset(newDefault)
-            customMinutes = newDefault
-        }
-        .onChange(of: prefs.defaultBreakMinutes) { _, newDefault in
-            breakLength = .preset(newDefault)
-        }
-        .onChange(of: prefs.focusPresets) { _, presets in
-            if case .preset(let value) = length, !presets.contains(value) { length = .preset(prefs.defaultSessionMinutes) }
-        }
-        .onChange(of: prefs.breakPresets) { _, presets in
-            if case .preset(let value) = breakLength, value != Preferences.noBreak, !presets.contains(value) { breakLength = .preset(prefs.defaultBreakMinutes) }
+        .animation(Motion.quick, value: prefs.lastLengthIsCustom)
+    }
+
+    // Every pick is saved straight away, so the menu reopens as you left it.
+
+    private var subjectSelection: Binding<UUID?> {
+        Binding(get: { resolvedSubject }, set: { prefs.lastSubjectID = $0 })
+    }
+
+    private var lengthSelection: Binding<LengthSelection> {
+        Binding {
+            prefs.lastLengthIsCustom ? .custom : .preset(minutes)
+        } set: { picked in
+            switch picked {
+            case .preset(let value):
+                prefs.lastSessionMinutes = value
+                prefs.lastLengthIsCustom = false
+            case .custom:
+                prefs.lastSessionMinutes = minutes
+                prefs.lastLengthIsCustom = true
+            }
         }
     }
 
-    private var breakMinutes: Int {
-        if case .preset(let value) = breakLength { return value }
-        return prefs.defaultBreakMinutes
+    private var breakSelection: Binding<LengthSelection> {
+        Binding(get: { .preset(breakMinutes) }, set: { picked in
+            if case .preset(let value) = picked { prefs.lastBreakMinutes = value }
+        })
     }
 
     private var minutes: Int {
-        switch length {
-        case .preset(let value): Preferences.clampSession(value)
-        case .custom: Preferences.clampSession(customMinutes)
-        }
+        prefs.lastLengthIsCustom
+            ? Preferences.clampSession(prefs.lastSessionMinutes)
+            : Preferences.nearest(prefs.lastSessionMinutes, in: prefs.focusPresets)
+    }
+
+    private var breakMinutes: Int {
+        prefs.lastBreakMinutes == Preferences.noBreak
+            ? Preferences.noBreak
+            : Preferences.nearest(prefs.lastBreakMinutes, in: prefs.breakPresets)
     }
 
     private var resolvedSubject: UUID? {
-        if let selectedSubject, store.activeSubjects.contains(where: { $0.id == selectedSubject }) {
-            return selectedSubject
+        if let last = prefs.lastSubjectID, store.activeSubjects.contains(where: { $0.id == last }) {
+            return last
         }
         return store.activeSubjects.first?.id
-    }
-
-    /// Subject: the last one used. Length and break: your defaults from Settings.
-    private func restoreChoices() {
-        selectedSubject = prefs.lastSubjectID ?? store.activeSubjects.first?.id
-        length = .preset(prefs.defaultSessionMinutes)
-        customMinutes = prefs.defaultSessionMinutes
-        breakLength = .preset(prefs.defaultBreakMinutes)
     }
 
     private func start() {
@@ -135,9 +134,7 @@ enum LengthSelection: Hashable {
 struct LengthPicker: View {
     @Binding var selection: LengthSelection
     var presets: [Int]
-    var defaultMinutes: Int
     var showsCustom = true
-    var defaultLabel = "your default"
     /// Adds a "None" button (`Preferences.noBreak`), for a session with no break after it.
     var showsNone = false
 
@@ -145,8 +142,8 @@ struct LengthPicker: View {
         HStack(spacing: 6) {
             ForEach(presets, id: \.self) { value in
                 option(.preset(value), title: "\(value)", flexible: true)
-                    .help(value == defaultMinutes ? "\(value) minutes (\(defaultLabel))" : "\(value) minutes")
-                    .accessibilityLabel(value == defaultMinutes ? "\(value) minutes, \(defaultLabel)" : "\(value) minutes")
+                    .help("\(value) minutes")
+                    .accessibilityLabel("\(value) minutes")
             }
             if showsNone {
                 option(.preset(Preferences.noBreak), title: "None", flexible: true)
@@ -202,7 +199,7 @@ struct SubjectPicker: View {
                 chip(subject)
             }
             if isAdding {
-                TextField("New subject", text: $newName)
+                TextField("New topic", text: $newName)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 130)
                     .focused($fieldFocused)
@@ -221,8 +218,8 @@ struct SubjectPicker: View {
                 }
                 .buttonStyle(.plain)
                 .handCursor()
-                .help("Add a subject")
-                .accessibilityLabel("Add subject")
+                .help("Add a topic")
+                .accessibilityLabel("Add topic")
             }
         }
         .onChange(of: fieldFocused) { _, focused in
