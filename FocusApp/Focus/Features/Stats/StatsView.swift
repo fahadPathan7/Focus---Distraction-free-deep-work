@@ -159,6 +159,9 @@ struct SummaryCards: View {
     var previousLabel: String
     var columns = 4
     var showsTargets = false
+    /// Today only: pause count and longest unbroken stretch.
+    var pauses: Int?
+    var longestStretch: Double?
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.m), count: columns),
@@ -174,6 +177,14 @@ struct SummaryCards: View {
             StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
             StatCard(title: "Slips", value: "\(summary.slips)", systemImage: "arrow.uturn.right",
                      delta: previous.flatMap { Comparison.slips(summary.slips, $0.slips, label: previousLabel) })
+            if let pauses {
+                StatCard(title: "Pauses", value: "\(pauses)", systemImage: "pause.circle",
+                         delta: .init(text: "1 minute or longer", isPositive: false))
+            }
+            if let longestStretch {
+                StatCard(title: "Longest stretch", value: Fmt.duration(longestStretch), systemImage: "timer",
+                         delta: .init(text: "Without a pause", isPositive: false))
+            }
         }
     }
 }

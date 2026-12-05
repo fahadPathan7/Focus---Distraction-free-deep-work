@@ -85,6 +85,14 @@ enum SnapshotRunner {
                     calc.summary(in: calc.interval(.month, containing: $0), days: days, today: .now)
                 }, selected: .now).padding())
             },
+            Job(name: "score-expanded", size: CGSize(width: 740, height: 760)) {
+                let today = env.store.snapshots
+                    .filter { Calendar.current.isDateInToday($0.startedAt) }
+                    .sorted { $0.startedAt > $1.startedAt }
+                let breakdown = Scoring.dayBreakdown(sessions: today.map(\.scored), slips: 2)!
+                return AnyView(ScoreBreakdownView(breakdown: breakdown, sessions: today,
+                                                  expanded: Set(ScoreBreakdownView.Part.allCases)).padding())
+            },
             Job(name: "onboarding") { AnyView(env.inject(OnboardingView {})) },
         ]
         for section in StatsSection.allCases {
@@ -167,7 +175,7 @@ enum SnapshotRunner {
             return Int((seed >> 33) % UInt64(n))
         }
 
-        func add(day: Date, hour: Int, minutes: Int, subject: UUID, rating: Int?, slips: Int, completed: Bool = true) {
+        func add(day: Date, hour: Int, minutes: Int, subject: UUID, rating: Int?, slips: Int, completed: Bool = true, pauses: [Double] = []) {
             let start = day.addingTimeInterval(Double(hour * 3600))
             let focused = Double(minutes * 60)
             let id = UUID()
@@ -176,7 +184,7 @@ enum SnapshotRunner {
             }
             store.record(FinishedSession(id: id, subjectID: subject, startedAt: start, endedAt: start.addingTimeInterval(focused),
                                          plannedMinutes: completed ? minutes : 45, focusedSeconds: focused,
-                                         completed: completed, slips: slipDrafts))
+                                         completed: completed, slips: slipDrafts, pauseOffsets: pauses))
             if let rating { store.setRating(rating, sessionID: id) }
         }
 
@@ -189,7 +197,7 @@ enum SnapshotRunner {
             }
         }
         add(day: today, hour: 8, minutes: 45, subject: ids[0], rating: 4, slips: 0)
-        add(day: today, hour: 9, minutes: 45, subject: ids[2], rating: 5, slips: 1)
+        add(day: today, hour: 9, minutes: 45, subject: ids[2], rating: 5, slips: 1, pauses: [20 * 60])
         add(day: today, hour: 10, minutes: 18, subject: ids[1], rating: 2, slips: 1, completed: false)
         return ids
     }

@@ -41,4 +41,25 @@ struct HistoryStoreTests {
         let store = try makeStore(["Math", "math "])
         #expect(store.activeSubjects.count == 1)
     }
+
+    @Test func version1StoreMigratesAndKeepsSessions() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Focus.store")
+        let id = UUID()
+        do {
+            let schema = Schema(versionedSchema: FocusSchemaV1.self)
+            let old = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            old.mainContext.insert(FocusSchemaV1.FocusSession(id: id, subject: nil, startedAt: .now, endedAt: .now,
+                                                              plannedMinutes: 45, focusedSeconds: 2700,
+                                                              completed: true, rating: 4))
+            try old.mainContext.save()
+        }
+        let migrated = try Persistence.makeContainer(url: url)
+        let store = HistoryStore(context: migrated.mainContext)
+        #expect(store.snapshots.map(\.id) == [id])
+        #expect(store.snapshots.first?.rating == 4)
+        #expect(store.snapshots.first?.pauseOffsets == [])
+    }
 }

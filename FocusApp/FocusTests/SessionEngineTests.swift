@@ -205,4 +205,17 @@ struct SessionEngineTests {
         #expect(h.recorder.recorded.count == (saved ? 1 : 0))
         #expect(h.engine.undo?.recorded == saved)
     }
+
+    @Test(arguments: [(59.0, [Double]()), (60.0, [1200.0])])
+    func onlyPausesOfAMinuteBreakTheStretch(pause: Double, expected: [Double]) {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: UUID(), minutes: 45)
+        h.clock.advance(20 * 60)
+        h.engine.pause()
+        h.clock.advance(pause)
+        h.engine.resume()
+        h.clock.advance(25 * 60)
+        h.engine.tick()
+        #expect(h.recorder.recorded.first?.pauseOffsets == expected)
+    }
 }

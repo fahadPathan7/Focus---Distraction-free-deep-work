@@ -83,6 +83,7 @@ final class HistoryStore: SessionRecorder {
         let session = FocusSession(id: s.id, subject: subjectModel(s.subjectID), startedAt: s.startedAt,
                                    endedAt: s.endedAt, plannedMinutes: s.plannedMinutes,
                                    focusedSeconds: s.focusedSeconds, completed: s.completed)
+        if !s.pauseOffsets.isEmpty { session.pauseData = try? JSONEncoder().encode(s.pauseOffsets) }
         context.insert(session)
         for slip in s.slips {
             let event = SlipEvent(id: slip.id, at: slip.at, kindRaw: slip.kind.rawValue,
@@ -167,13 +168,14 @@ final class HistoryStore: SessionRecorder {
     func exportCSV() -> String {
         let date = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
         let time = Date.ISO8601FormatStyle(timeZone: .current).time(includingFractionalSeconds: false)
-        var lines = ["date,start,end,subject,planned_min,focused_min,completed,rating,slips"]
+        var lines = ["date,start,end,subject,planned_min,focused_min,completed,rating,slips,pauses"]
         for s in snapshots {
             let name = subjectName(s.subjectID).replacingOccurrences(of: "\"", with: "\"\"")
             lines.append([
                 s.startedAt.formatted(date), s.startedAt.formatted(time), s.endedAt.formatted(time),
                 "\"\(name)\"", "\(s.plannedMinutes)", String(format: "%.1f", s.focusedSeconds / 60),
                 s.completed ? "yes" : "no", s.rating.map(String.init) ?? "", "\(s.continuedSlips)",
+                "\(s.pauseOffsets.count)",
             ].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

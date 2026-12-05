@@ -42,7 +42,9 @@ struct TodayStatsView: View {
                 }
               }
 
-                SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel, columns: 2)
+                SummaryCards(summary: summary, previous: previous, previousLabel: model.previousLabel, columns: 3,
+                             pauses: sessions.map(\.pauseOffsets.count).reduce(0, +),
+                             longestStretch: sessions.flatMap(\.stretches).max() ?? 0)
             }
 
             VStack(alignment: .leading, spacing: Spacing.m) {
@@ -67,9 +69,9 @@ struct TodayStatsView: View {
             }
 
             if let breakdown = Scoring.dayBreakdown(
-                sessions: sessions.map { ScoredSession(seconds: $0.focusedSeconds, rating: $0.rating) },
+                sessions: sessions.map(\.scored),
                 slips: summary.slips) {
-                ScoreBreakdownView(breakdown: breakdown, hasUnrated: sessions.contains { $0.rating == nil })
+                ScoreBreakdownView(breakdown: breakdown, sessions: sessions)
             }
         }
     }
@@ -93,65 +95,6 @@ private struct TargetFlag: View {
     }
 }
 
-/// Shows where each point of the day's score came from.
-private struct ScoreBreakdownView: View {
-    var breakdown: Scoring.DayBreakdown
-    var hasUnrated: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            SectionHeader(title: "How the score is calculated", subtitle: nil)
-            VStack(spacing: 0) {
-                row("Focus time", "\(Fmt.duration(breakdown.focusSeconds)) of 4h for full points",
-                    breakdown.timePoints, of: 40)
-                Divider()
-                row("Rating",
-                    "\(breakdown.averageRating.formatted(.number.precision(.fractionLength(0...1)))) out of 5, "
-                        + "longer sessions count more" + (hasUnrated ? " (unrated = 3)" : ""),
-                    breakdown.ratingPoints, of: 30)
-                Divider()
-                row("Deep focus",
-                    "Typical session \(Fmt.duration(breakdown.deepSeconds)), full points at 45m",
-                    breakdown.deepPoints, of: 20)
-                Divider()
-                row("Distraction-free", slipText, breakdown.distractionPoints, of: 10)
-                Divider()
-                HStack {
-                    Text("Score").fontWeight(.semibold)
-                    Spacer()
-                    Text("\(breakdown.total) / 100").fontWeight(.semibold).monospacedDigit()
-                }
-                .padding(.vertical, Spacing.s)
-            }
-            .card()
-        }
-    }
-
-    private var slipText: String {
-        switch breakdown.slips {
-        case 0: "No slips"
-        case 1...10: "\(breakdown.slips) slip\(breakdown.slips == 1 ? "" : "s"), minus 1 point each"
-        default: "\(breakdown.slips) slips: each one over 10 costs 3 points"
-        }
-    }
-
-    private func row(_ title: String, _ detail: String, _ points: Double, of maximum: Int) -> some View {
-        HStack(spacing: Spacing.m) {
-            Text(title).frame(width: 150, alignment: .leading)
-            Text(detail).font(.callout).foregroundStyle(.secondary)
-            Spacer()
-            ProgressView(value: min(1, max(0, points / Double(maximum))))
-                .frame(width: 90)
-                .accessibilityHidden(true)
-            Text("\(points.formatted(.number.precision(.fractionLength(0...1)))) / \(maximum)")
-                .font(.callout.monospacedDigit())
-                .frame(width: 70, alignment: .trailing)
-        }
-        .padding(.vertical, Spacing.s)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private struct SessionRow: View {
     @Environment(HistoryStore.self) private var store
     var session: SessionSnapshot
@@ -169,12 +112,18 @@ private struct SessionRow: View {
             if !session.completed {
                 Text("Stopped early").font(.caption).foregroundStyle(.secondary)
             }
-            if session.continuedSlips > 0 {
-                Label("\(session.continuedSlips)", systemImage: "arrow.uturn.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help("\(session.continuedSlips) slip\(session.continuedSlips == 1 ? "" : "s")")
-            }
+            let pauses = session.pauseOffsets.count
+            Label("\(pauses) pause\(pauses == 1 ? "" : "s")", systemImage: "pause.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 80, alignment: .leading)
+                .help("Pauses of a minute or more")
+            let slips = session.continuedSlips
+            Label("\(slips) slip\(slips == 1 ? "" : "s")", systemImage: "arrow.uturn.right")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 65, alignment: .leading)
+                .help("Times you continued to a distracting app or site")
             RatingDots(rating: session.rating)
             Text(Fmt.duration(session.focusedSeconds))
                 .font(.callout.weight(.medium).monospacedDigit())

@@ -12,12 +12,24 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     let rating: Int?
     /// Slips where the user chose "Continue anyway".
     let continuedSlips: Int
+    /// Focused-seconds offsets where a pause of at least a minute happened.
+    var pauseOffsets: [Double] = []
+
+    /// Lengths of the unbroken pieces of the session.
+    var stretches: [Double] {
+        let cuts = [0] + pauseOffsets.filter { $0 > 0 && $0 < focusedSeconds }.sorted() + [focusedSeconds]
+        return zip(cuts.dropFirst(), cuts).map(-).filter { $0 > 0 }
+    }
+
+    var scored: ScoredSession { ScoredSession(seconds: focusedSeconds, rating: rating, stretches: stretches) }
 }
 
 /// The part of a session the score needs.
 nonisolated struct ScoredSession: Hashable, Sendable {
     var seconds: Double
     var rating: Int?
+    /// Unbroken pieces; `nil` means the whole session was one.
+    var stretches: [Double]? = nil
 }
 
 /// Score formulas. See readme §2 "Scoring". The daily target is not part of the score.
@@ -35,7 +47,7 @@ nonisolated enum Scoring {
         var focusSeconds: Double
         /// 1…5, longer sessions count more.
         var averageRating: Double
-        /// Typical session length (each capped at 45 minutes), longer sessions count more.
+        /// Typical unbroken stretch (each capped at 45 minutes), longer ones count more.
         var deepSeconds: Double
         var slips: Int
 
@@ -56,7 +68,8 @@ nonisolated enum Scoring {
         let total = sessions.map(\.seconds).reduce(0, +)
         guard total > 0 else { return nil }
         let rating = sessions.map { ($0.rating.map(Double.init) ?? neutralRating) * $0.seconds }.reduce(0, +) / total
-        let deep = sessions.map { min($0.seconds, deepSessionSeconds) * $0.seconds }.reduce(0, +) / total
+        let stretches = sessions.flatMap { $0.stretches ?? [$0.seconds] }
+        let deep = stretches.map { min($0, deepSessionSeconds) * $0 }.reduce(0, +) / total
         return DayBreakdown(focusSeconds: total, averageRating: rating, deepSeconds: deep, slips: slips)
     }
 
@@ -209,7 +222,7 @@ nonisolated struct StatsCalculator: Sendable {
             stats.focusSeconds += s.focusedSeconds
             stats.sessionCount += 1
             stats.completedCount += s.completed ? 1 : 0
-            stats.sessions.append(ScoredSession(seconds: s.focusedSeconds, rating: s.rating))
+            stats.sessions.append(s.scored)
             stats.slips += s.continuedSlips
             stats.bySubject[s.subjectID, default: 0] += s.focusedSeconds
             map[day] = stats

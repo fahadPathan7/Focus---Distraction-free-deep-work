@@ -76,6 +76,7 @@ final class SessionEngine {
         guard var run = focusRun, !run.isPaused else { return }
         run.accumulated = run.focused(at: clock.now)
         run.runningSince = nil
+        run.pausedAt = clock.now
         phase = .focusing(run)
         notifier.cancelAll()
         changed()
@@ -83,6 +84,8 @@ final class SessionEngine {
 
     func resume() {
         guard var run = focusRun, run.isPaused else { return }
+        if let pausedAt = run.pausedAt { run.noteInterruption(from: pausedAt, to: clock.now, at: run.accumulated) }
+        run.pausedAt = nil
         run.runningSince = clock.now
         phase = .focusing(run)
         if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
@@ -275,6 +278,8 @@ final class SessionEngine {
         if resume {
             var restored = run
             restored.accumulated = focused
+            // Time with the app closed is an interruption too (a paused run notes it on resume).
+            if !run.isPaused { restored.noteInterruption(from: savedAt, to: clock.now, at: focused) }
             restored.runningSince = run.isPaused ? nil : clock.now
             phase = .focusing(restored)
             if let end = restored.endsAt { notifier.scheduleFocusEnd(at: end, run: restored) }

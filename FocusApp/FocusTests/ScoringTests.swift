@@ -27,6 +27,15 @@ struct ScoringTests {
         #expect(Scoring.dayBreakdown(sessions: sessions([(45, nil)]), slips: 0)?.ratingPoints == 18)
     }
 
+    @Test(arguments: [([Double](), 20.0), ([2400.0], 16.0), ([1200.0], 10.1), ([900.0, 1800.0], 6.7)])
+    func pausesLowerDeepFocus(offsets: [Double], expected: Double) {
+        let session = SessionSnapshot(id: UUID(), subjectID: nil, startedAt: .now, endedAt: .now, plannedMinutes: 45,
+                                      focusedSeconds: 2700, completed: true, rating: 5, continuedSlips: 0,
+                                      pauseOffsets: offsets)
+        let points = Scoring.dayBreakdown(sessions: [session.scored], slips: 0)?.deepPoints ?? 0
+        #expect((points * 10).rounded() / 10 == expected)
+    }
+
     @Test func emptyDayScoresZero() {
         #expect(Scoring.dayScore(sessions: [], slips: 0) == 0)
     }

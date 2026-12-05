@@ -24,6 +24,18 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     /// Focused seconds before the current segment.
     var accumulated: Double
     var slips: [SlipDraft] = []
+    // Optional so a session saved by an earlier version still loads.
+    var pausedAt: Date?
+    var pauseOffsets: [Double]?
+
+    /// Pauses shorter than this don't break concentration (misclicks, a sip of water).
+    static let pauseAllowance: TimeInterval = 60
+
+    /// Notes a break in concentration after `focused` seconds, if the interruption was long enough.
+    mutating func noteInterruption(from start: Date, to end: Date, at focused: Double) {
+        guard end.timeIntervalSince(start) >= Self.pauseAllowance, focused > 0 else { return }
+        pauseOffsets = (pauseOffsets ?? []) + [focused]
+    }
 
     var isPaused: Bool { runningSince == nil }
     var plannedMinutes: Int { Int((plannedSeconds / 60).rounded()) }
@@ -47,7 +59,7 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     func finished(endedAt: Date, focused: Double, completed: Bool) -> FinishedSession {
         FinishedSession(id: sessionID, subjectID: subjectID, startedAt: startedAt, endedAt: endedAt,
                         plannedMinutes: plannedMinutes, focusedSeconds: focused,
-                        completed: completed, slips: slips)
+                        completed: completed, slips: slips, pauseOffsets: pauseOffsets ?? [])
     }
 }
 
@@ -99,6 +111,7 @@ nonisolated struct FinishedSession: Equatable, Sendable {
     var focusedSeconds: Double
     var completed: Bool
     var slips: [SlipDraft]
+    var pauseOffsets: [Double] = []
 }
 
 nonisolated struct PersistedEngineState: Codable, Equatable, Sendable {

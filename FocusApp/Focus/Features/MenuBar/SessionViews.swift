@@ -27,6 +27,13 @@ struct FocusingView: View {
             }
             .padding(.vertical, Spacing.xs)
 
+            if run.isPaused {
+                Text("A pause over 1 minute lowers your deep focus score.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
             HStack(spacing: Spacing.m) {
                 Button {
                     engine.togglePause()

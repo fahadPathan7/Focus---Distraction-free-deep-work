@@ -40,7 +40,7 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 - **Settings → General → Lengths:** five editable focus boxes (initially **20 / 30 / 45 / 50 / 60**, default **50**) and five break boxes (initially **5 / 10 / 15 / 20 / 30**, default **10**, range **5–30**). Click a box to make it the default; its ▲/▼ move it in **5-minute steps**, landing on multiples of 5 (47 → 50 → 55). The custom-length stepper uses the same steps.
 - The user **picks a subject** before starting (from their own editable list). The last subject is preselected.
 - **Stopping early is allowed freely** (one click, no confirmation). A 5-second **"Session stopped · Undo"** toast protects against misclicks. The session is saved as **incomplete**. Sessions stopped before 5 minutes of focus aren't saved.
-- Pause/resume is available. Paused time is not counted as focus time.
+- Pause/resume is available. Paused time is not counted as focus time. A pause of **1 minute or more** (including time the app was closed mid-session) breaks the unbroken stretch and lowers the deep focus points.
 
 ### Breaks
 - **Gentle reminder**: notification + soft chime when a focus session ends and when the break ends, plus a floating panel each time (notifications are easy to miss):
@@ -77,7 +77,7 @@ Only during a focus session:
 |---|---|---|
 | Focus time | 40 | `40 × focus time ÷ 4 h`, at most 40 |
 | Rating | 30 | `30 × average rating ÷ 5`, weighted by session length; unrated = 3 |
-| Deep focus | 20 | `20 × typical session length ÷ 45 min`, weighted by length; each session capped at 45 min |
+| Deep focus | 20 | `20 × typical unbroken stretch ÷ 45 min`, weighted by length; each stretch capped at 45 min. A pause of 1 minute or more splits a session into stretches |
 | Distraction-free | 10 | `10 − 1 per slip`; beyond 10 slips, each extra slip takes 3 points off the total |
 
 - The total is kept within 0–100. A day without sessions scores 0.
@@ -95,7 +95,7 @@ Only during a focus session:
 
 ### Stats window
 - A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
-- **Today:** focus time vs that day's target with a met / not met flag, sessions, average rating, slips, day score, and the score breakdown.
+- **Today:** focus time vs that day's target with a met / not met flag; average rating, slips, pauses (1 minute or longer), longest unbroken stretch and day score; each session with its pauses and slips; and the score breakdown, where clicking a row shows its calculation.
 - **Cards (week, month, year):** focus time, targets met, score, average rating.
 - **Week and month charts:** focus hours per day, coloured by target, with each day's target marked; average rating; subject breakdown.
 - **Focus per month (Year tab):** hovering a month shows per-day averages (focus time, score, rating: sum of the days ÷ number of days, from first use up to today, days off counting as zero) and targets met.
