@@ -27,6 +27,8 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     // Optional so a session saved by an earlier version still loads.
     var pausedAt: Date?
     var pauseOffsets: [Double]?
+    /// Apps and sites the user said they need for study. Not slips, and not warned about again.
+    var allowedTargets: [String]?
 
     /// Pauses shorter than this don't break concentration (misclicks, a sip of water).
     static let pauseAllowance: TimeInterval = 60
@@ -54,7 +56,10 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     /// When the session will end if it keeps running; `nil` while paused.
     var endsAt: Date? { runningSince?.addingTimeInterval(plannedSeconds - accumulated) }
 
-    var continuedTargets: Set<String> { Set(slips.filter(\.continued).map(\.target)) }
+    /// Targets that shouldn't be warned about again this session.
+    var continuedTargets: Set<String> {
+        Set(slips.filter(\.continued).map(\.target)).union(allowedTargets ?? [])
+    }
 
     func finished(endedAt: Date, focused: Double, completed: Bool) -> FinishedSession {
         FinishedSession(id: sessionID, subjectID: subjectID, startedAt: startedAt, endedAt: endedAt,

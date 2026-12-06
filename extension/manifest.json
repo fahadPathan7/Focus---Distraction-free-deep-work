@@ -5,6 +5,7 @@
   "version": "1.0.0",
   "description": "Works with the Focus Mac app: YouTube study mode and gentle reminders on distracting sites during focus sessions.",
   "minimum_chrome_version": "120",
+  "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1:47823/*"],
   "background": { "service_worker": "background.js" },
   "action": {

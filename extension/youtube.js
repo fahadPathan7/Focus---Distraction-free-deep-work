@@ -40,16 +40,27 @@
       onGoBack: () => {
         handleShorts.showing = false;
         send({ type: "slip", slip: { kind: "youtubeShorts", target: SHORTS_TARGET, continued: false } });
-        if (history.length > 1) history.back();
-        else location.assign("/");
+        // Shorts add a history entry per swipe, so going back would land on another Short.
+        location.assign("/");
       },
       onContinue: () => {
         handleShorts.showing = false;
         send({ type: "slip", slip: { kind: "youtubeShorts", target: SHORTS_TARGET, continued: true } });
       },
+      onPurpose: () => {
+        handleShorts.showing = false;
+        send({ type: "slip", slip: { kind: "youtubeShorts", target: SHORTS_TARGET, continued: false, purpose: true } });
+      },
     });
   }
   handleShorts.showing = false;
+
+  chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+    if (message?.type !== "wouldWarn") return false;
+    reply(location.pathname.startsWith("/shorts") && Boolean(status?.active)
+      && !(status?.continuedTargets ?? []).includes(SHORTS_TARGET));
+    return false;
+  });
 
   function ensurePlaceholder() {
     if (!document.body || document.getElementById("focus-study-placeholder")) return;

@@ -305,7 +305,11 @@ final class AppEnvironment {
             )
         }
         server.slipHandler = { slip in
-            engine.recordSlip(kind: slip.kind, target: slip.target, continued: slip.continued)
+            if slip.purpose == true {
+                engine.allowTarget(slip.target)
+            } else {
+                engine.recordSlip(kind: slip.kind, target: slip.target, continued: slip.continued)
+            }
         }
         server.start()
     }

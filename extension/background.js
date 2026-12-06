@@ -53,6 +53,57 @@ function updateIcon(status) {
   });
 }
 
+// Leaving a site: switch to the tab you were on before, never walk the page's history.
+// A tab can hold hundreds of earlier pages, and every one of them would warn again.
+const RECENT_KEY = "recentTabs";
+
+async function recentTabs() {
+  const stored = await chrome.storage.session.get(RECENT_KEY);
+  return stored[RECENT_KEY] ?? [];
+}
+
+async function rememberTab(tabId) {
+  const list = (await recentTabs()).filter((id) => id !== tabId);
+  list.unshift(tabId);
+  await chrome.storage.session.set({ [RECENT_KEY]: list.slice(0, 20) });
+}
+
+chrome.tabs.onActivated.addListener(({ tabId }) => rememberTab(tabId));
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await chrome.storage.session.set({ [RECENT_KEY]: (await recentTabs()).filter((id) => id !== tabId) });
+});
+
+/** Asks a tab's page whether it would show a warning right now. Pages that don't answer count as fine. */
+function wouldWarn(tabId) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 400);
+    try {
+      chrome.tabs.sendMessage(tabId, { type: "wouldWarn" }, (reply) => {
+        void chrome.runtime.lastError;
+        clearTimeout(timer);
+        resolve(reply === true);
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve(false);
+    }
+  });
+}
+
+async function leaveTab(tab) {
+  for (const id of await recentTabs()) {
+    if (id === tab.id) continue;
+    let other;
+    try { other = await chrome.tabs.get(id); } catch { continue; }
+    if (await wouldWarn(id)) continue; // Another distracting tab: don't bounce between them.
+    await chrome.tabs.update(id, { active: true });
+    await chrome.windows.update(other.windowId, { focused: true });
+    return;
+  }
+  // Nothing suitable: open a fresh tab and leave this one untouched.
+  await chrome.tabs.create({ windowId: tab.windowId });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
     case "status":
@@ -61,8 +112,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "slip":
       postSlip(message.slip).then((ok) => sendResponse({ ok }));
       return true;
-    case "closeTab":
-      if (sender.tab?.id !== undefined) chrome.tabs.remove(sender.tab.id);
+    case "leaveTab":
+      if (sender.tab) leaveTab(sender.tab);
       return false;
     default:
       return false;

@@ -64,7 +64,7 @@ enum SnapshotRunner {
                                       minutes: 50, breakMinutes: 10, onStart: { _, _ in }, onLater: {}))
             },
             Job(name: "warning") {
-                AnyView(WarningView(appName: "WhatsApp", subtitle: "32 min left · Math", onGoBack: {}, onContinue: {}))
+                AnyView(WarningView(appName: "WhatsApp", subtitle: "32 min left · Math", onGoBack: {}, onContinue: {}, onPurpose: {}))
             },
             Job(name: "chart-tooltip", size: CGSize(width: 700, height: 300)) {
                 let calc = StatsCalculator(calendar: .current, goalSeconds: 3 * 3600)

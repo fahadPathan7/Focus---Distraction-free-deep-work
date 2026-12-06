@@ -30,14 +30,18 @@
     h1 { margin: 0 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
     .subtitle { margin: 0; font-size: 13px; color: rgba(0, 0, 0, 0.55); font-variant-numeric: tabular-nums; }
     .note { margin: 10px 0 0; font-size: 13px; color: rgba(0, 0, 0, 0.55); }
-    .buttons { display: flex; gap: 12px; margin-top: 22px; }
+    .buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 26px; }
+    .row { display: flex; gap: 10px; }
     button {
-      flex: 1; height: 34px; border-radius: 999px; border: none; cursor: pointer;
+      flex: 1; min-height: 38px; border-radius: 999px; border: none; cursor: pointer;
       font: inherit; font-size: 13px; font-weight: 500;
       transition: filter 120ms ease, transform 120ms ease;
     }
     button:active { transform: scale(0.98); }
-    button:focus-visible { outline: 3px solid rgba(0, 122, 255, 0.45); outline-offset: 2px; }
+    button:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: 2px; }
+    .primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.28); }
+    .secondary { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 8px 6px; }
+    .hint { font-size: 11px; font-weight: 400; opacity: 0.6; }
     .secondary { background: rgba(0, 0, 0, 0.07); color: rgba(0, 0, 0, 0.85); }
     .secondary:hover { filter: brightness(0.95); }
     .primary { background: #007AFF; color: white; }
@@ -78,7 +82,7 @@
     setTimeout(() => current.remove(), 220);
   }
 
-  /** options: { subtitle, note, onGoBack, onContinue } */
+  /** options: { subtitle, note, onGoBack, onContinue, onPurpose } */
   function show(options) {
     hide();
     const element = document.createElement("focus-study-overlay");
@@ -92,8 +96,11 @@
           <p class="subtitle"></p>
           <p class="note"></p>
           <div class="buttons">
-            <button class="secondary" data-action="continue">Continue anyway</button>
             <button class="primary" data-action="back">Go back</button>
+            <div class="row">
+              <button class="secondary" data-action="purpose">I need this<span class="hint">For study, not a slip</span></button>
+              <button class="secondary" data-action="continue">Continue anyway<span class="hint">Counts as a slip</span></button>
+            </div>
           </div>
         </div>
       </div>`;
@@ -103,14 +110,19 @@
     const backdrop = shadow.querySelector(".backdrop");
     const back = shadow.querySelector('[data-action="back"]');
     const cont = shadow.querySelector('[data-action="continue"]');
+    const purpose = shadow.querySelector('[data-action="purpose"]');
+    purpose.addEventListener("click", () => { hide(); options.onPurpose?.(); });
     back.addEventListener("click", () => { hide(); options.onGoBack?.(); });
     cont.addEventListener("click", () => { hide(); options.onContinue?.(); });
     backdrop.addEventListener("keydown", (event) => {
       event.stopPropagation();
-      if (event.key === "Enter" && event.target !== cont) { event.preventDefault(); back.click(); }
+      if (event.key === "Enter" && event.target !== cont && event.target !== purpose) { event.preventDefault(); back.click(); }
       if (event.key === "Tab") { // Keep focus inside the card.
         event.preventDefault();
-        (shadow.activeElement === back ? cont : back).focus();
+        const order = [back, purpose, cont];
+        const step = event.shiftKey ? -1 : 1;
+        const at = order.indexOf(shadow.activeElement);
+        order[(at + step + order.length) % order.length].focus();
       }
     }, true);
 

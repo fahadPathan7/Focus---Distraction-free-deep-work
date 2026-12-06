@@ -32,11 +32,13 @@
       onGoBack: () => {
         shownFor = null;
         send({ type: "slip", slip: { kind: "website", target: domain, continued: false } });
-        if (history.length > 1) history.back();
-        else send({ type: "closeTab" });
+        send({ type: "leaveTab" });
       },
       onContinue: () => {
         send({ type: "slip", slip: { kind: "website", target: domain, continued: true } });
+      },
+      onPurpose: () => {
+        send({ type: "slip", slip: { kind: "website", target: domain, continued: false, purpose: true } });
       },
     });
   }
@@ -49,6 +51,16 @@
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = null;
   }
+
+  // The background asks before sending you to another tab, so it never picks one that would warn too.
+  chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+    if (message?.type !== "wouldWarn") return false;
+    send({ type: "status" }).then((status) => {
+      const domain = status ? globalThis.FocusDomain.matchingDomain(host, status.distractingSites) : null;
+      reply(Boolean(domain && status.active && !(status.continuedTargets ?? []).includes(domain)));
+    });
+    return true;
+  });
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   check();

@@ -53,9 +53,9 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 - Also asked after a session stopped early, once the 5-second undo window has passed.
 
 ### Distractions: soft warning (no hard blocking)
-- **Distracting Mac apps** (user-editable list, e.g. WhatsApp, Discord, Messages, Telegram): when one comes to the front during a focus session, a calm floating panel appears: *"You're in a focus session · 32 min left"* with **Go back** (default) and **Continue anyway**. Continue records a **slip**. Go back returns to the previous app.
-- **Distracting websites** (user-editable list, e.g. facebook.com, instagram.com, x.com, reddit.com): the Edge extension shows the same panel on the page. Continue records a slip. Matches the domain and all its subdomains.
-- After you choose **Continue anyway** for an app or site, it won't warn again that session, so you are never nagged in a loop. (If you chose Go back, it reminds you again next time.)
+- **Distracting Mac apps** (user-editable list, e.g. WhatsApp, Discord, Messages, Telegram): when one comes to the front during a focus session, a calm floating panel appears: *"You're in a focus session · 32 min left"* with **Go back** (default), **I need this** and **Continue anyway**. Continue records a **slip**. **I need this** is for when you have a real reason (a PDF you need, say): it lets you through and is **not** a slip. Go back returns to the previous app.
+- **Distracting websites** (user-editable list, e.g. facebook.com, instagram.com, x.com, reddit.com): the Edge extension shows the same panel on the page. Continue records a slip; I need this doesn't. **Go back** switches to the tab you were on before (never to an earlier page in the same tab, which could be one more warning, hundreds of times); with no such tab it opens a new one and leaves the site's tab as it was. Matches the domain and all its subdomains.
+- After you choose **Continue anyway** or **I need this** for an app or site, it won't warn again that session, so you are never nagged in a loop. (If you chose Go back, it reminds you again next time.)
 - Outside focus sessions nothing is warned or recorded.
 
 ### YouTube study mode (Edge extension)
@@ -200,7 +200,7 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 ### 4.4 Soft-warning panel (Mac apps)
 - A non-activating floating panel (`NSPanel`), centered, glass background.
 - Orange `hourglass` symbol, title "You're in a focus session", subtitle "32 min left · Math".
-- Buttons: **Go back** (default, Return) · **Continue anyway**.
+- Buttons: **Go back** (default, Return) on top; **I need this** and **Continue anyway** below it.
 - It fades in, and auto-dismisses if the user switches back on their own.
 
 ### 4.5 Stats window (≈ 960 × 680, resizable, min 760 × 560)
@@ -270,7 +270,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 ### Correctness
 - **Timer accuracy:** remaining time is computed from `endsAt - now`, never by counting ticks. It stays correct through Mac sleep, app nap and CPU load.
 - **Sleep and wake:** wall-clock time keeps running while the Mac sleeps (you may be reading on paper). If the session ended during sleep, completion fires on wake.
-- **Crash or quit recovery:** the active session is persisted on every state change. On relaunch: "You had a session in progress (Math, 23 min). Resume / Save as incomplete."
+- **Crash, quit or shutdown recovery:** the active session is persisted on every state change, every 15 s, and when the app quits (shutting down included). On relaunch: "You had a session in progress (Math, 23 min). Resume / Save as incomplete."
 - **Dates:** correct across midnight, daylight-saving changes, time-zone changes, and the locale's first weekday.
 - **Notifications:** scheduled when a session starts (so they fire even if the app is busy) and cancelled on pause, stop or skip.
 
@@ -325,7 +325,7 @@ Settings     dailyGoalMinutes, breakMinutes, lastSessionMinutes, lastSubjectId,
              soundsOn, launchAtLogin, hasCompletedOnboarding
 ActiveState  (persisted engine state for crash recovery)
 ```
-Only slips where the user chose **Continue** count toward scores. "Go back" is stored but not penalized.
+Only slips where the user chose **Continue** count toward scores. "Go back" is stored but not penalized. "I need this" is not stored as a slip at all; the session just remembers not to warn about that app or site again.
 
 ---
 
@@ -336,7 +336,7 @@ Focus.app listens on `http://127.0.0.1:47823` (localhost only; it rejects non-lo
 | Method | Path | Body / Response |
 |---|---|---|
 | GET | `/status` | `{ "inSession": true, "endsAt": "ISO-8601", "subject": "Math", "distractingSites": ["facebook.com", …], "warnedTargets": ["facebook.com"] }` |
-| POST | `/slip` | `{ "kind": "website" \| "youtubeShorts", "target": "facebook.com", "continued": true }` |
+| POST | `/slip` | `{ "kind": "website" \| "youtubeShorts", "target": "facebook.com", "continued": true }`; add `"purpose": true` (with `continued: false`) for "I need this", which records no slip |
 
 - The extension polls `/status` every ~5 s and on tab change.
 - If Focus.app isn't running, the extension does nothing (YouTube looks normal).

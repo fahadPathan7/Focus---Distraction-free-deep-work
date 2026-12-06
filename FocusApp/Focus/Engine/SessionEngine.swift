@@ -148,6 +148,14 @@ final class SessionEngine {
         changed()
     }
 
+    /// "I need this": no slip is recorded and the target isn't warned about again this session.
+    func allowTarget(_ target: String) {
+        guard var run = focusRun else { return }
+        run.allowedTargets = (run.allowedTargets ?? []) + [target]
+        phase = .focusing(run)
+        changed()
+    }
+
     // MARK: - Time
 
     /// Checks for transitions. Driven by a timer, by wake-from-sleep, and directly by tests.
@@ -264,6 +272,8 @@ final class SessionEngine {
             changed()
             return nil
         case .focusing(let run):
+            // A "session complete" reminder from before the shutdown would now be wrong.
+            notifier.cancelAll()
             recovering = (run, state.savedAt)
             return RecoveryInfo(subjectID: run.subjectID, focusedSeconds: run.focused(at: state.savedAt),
                                 plannedSeconds: run.plannedSeconds)

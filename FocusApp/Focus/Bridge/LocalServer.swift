@@ -17,6 +17,8 @@ nonisolated struct BridgeSlip: Codable, Equatable, Sendable {
     var kind: SlipKind
     var target: String
     var continued: Bool
+    /// The user said they need this site for study: not a slip.
+    var purpose: Bool?
 }
 
 nonisolated struct HTTPRequest: Equatable, Sendable {

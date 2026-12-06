@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Watches which app comes to the front. During an active focus session, a distracting app
-/// gets one calm reminder. After "Continue anyway" it isn't warned again that session.
+/// gets one calm reminder. After "Continue anyway" (a slip) or "I need this" (not a slip)
+/// it isn't warned again that session.
 final class AppWatcher {
     private let engine: SessionEngine
     private let prefs: Preferences
@@ -55,6 +56,10 @@ final class AppWatcher {
                    onContinue: { [weak self] in
                        self?.engine.recordSlip(kind: .app, target: bundleID, continued: true)
                        app.activate()
+                   },
+                   onPurpose: { [weak self] in
+                       self?.engine.allowTarget(bundleID)
+                       app.activate()
                    })
     }
 }
@@ -64,12 +69,14 @@ final class WarningPanelController {
     private(set) var currentTarget: String?
 
     func show(target: String, appName: String, subtitle: String,
-              onGoBack: @escaping () -> Void, onContinue: @escaping () -> Void) {
+              onGoBack: @escaping () -> Void, onContinue: @escaping () -> Void,
+              onPurpose: @escaping () -> Void) {
         panel?.orderOut(nil)
         currentTarget = target
         let view = WarningView(appName: appName, subtitle: subtitle,
                                onGoBack: { [weak self] in self?.dismiss(); onGoBack() },
-                               onContinue: { [weak self] in self?.dismiss(); onContinue() })
+                               onContinue: { [weak self] in self?.dismiss(); onContinue() },
+                               onPurpose: { [weak self] in self?.dismiss(); onPurpose() })
         let panel = FloatingPanel(rootView: view)
         self.panel = panel
         panel.present(at: .center)
@@ -87,6 +94,7 @@ struct WarningView: View {
     var subtitle: String
     var onGoBack: () -> Void
     var onContinue: () -> Void
+    var onPurpose: () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.l) {
@@ -110,18 +118,23 @@ struct WarningView: View {
             }
             .multilineTextAlignment(.center)
 
-            HStack(spacing: Spacing.m) {
-                Button(action: onContinue) {
-                    Text("Continue Anyway").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glass)
-                .handCursor()
+            VStack(spacing: Spacing.m) {
                 Button(action: onGoBack) {
                     Text("Go Back").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
                 .handCursor()
                 .keyboardShortcut(.defaultAction)
+                HStack(spacing: Spacing.m) {
+                    Button(action: onPurpose) {
+                        choice("I Need This", "For study, not a slip")
+                    }
+                    Button(action: onContinue) {
+                        choice("Continue Anyway", "Counts as a slip")
+                    }
+                }
+                .buttonStyle(.glass)
+                .handCursor()
             }
             .controlSize(.large)
         }
@@ -129,5 +142,13 @@ struct WarningView: View {
         .frame(width: 380)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .floatingPanelShadow()
+    }
+
+    private func choice(_ title: String, _ hint: String) -> some View {
+        VStack(spacing: 1) {
+            Text(title)
+            Text(hint).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
