@@ -1,11 +1,10 @@
 // Gentle reminder on distracting websites during an active focus session.
-// Does nothing on other sites, and nothing at all if the Focus app isn't running.
+// Shows nothing on other sites, and nothing while the Focus app isn't running.
 (function () {
   if (window.top !== window) return;
   const { send, minutesLeft } = globalThis.FocusMessaging;
   const host = location.hostname;
   let shownFor = null;
-  let pollTimer = null;
 
   async function check() {
     const status = await send({ type: "status" });
@@ -13,11 +12,9 @@
 
     if (!status || !domain) {
       if (shownFor) { globalThis.FocusOverlay.hide(); shownFor = null; }
-      if (status && !domain) stopPolling(); // Not a distracting site: stay idle.
       return;
     }
 
-    startPolling();
     const continued = (status.continuedTargets ?? []).includes(domain);
     if (!status.active || continued) {
       if (shownFor) { globalThis.FocusOverlay.hide(); shownFor = null; }
@@ -43,15 +40,6 @@
     });
   }
 
-  function startPolling() {
-    if (!pollTimer) pollTimer = setInterval(() => { if (!document.hidden) check(); }, 5000);
-  }
-
-  function stopPolling() {
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = null;
-  }
-
   // The background asks before sending you to another tab, so it never picks one that would warn too.
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     if (message?.type !== "wouldWarn") return false;
@@ -63,5 +51,8 @@
   });
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  // Every page keeps checking, not only ones already known to be distracting: one opened while
+  // the app wasn't running, or before its site was listed, would never notice a session otherwise.
+  setInterval(() => { if (!document.hidden) check(); }, 5000);
   check();
 })();

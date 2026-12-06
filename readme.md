@@ -273,7 +273,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 - **Sleep and wake:** wall-clock time keeps running while the Mac sleeps (you may be reading on paper). If the session ended during sleep, completion fires on wake.
 - **Crash, quit or shutdown recovery:** the active session is persisted on every state change, every 15 s, and when the app quits (shutting down included). On relaunch: "You had a session in progress (Math, 23 min). Resume / Save as incomplete." If Focus was closed for more than 30 minutes, **Save as incomplete** is the default and the message says how long it was closed. A stale "session complete" reminder from before is cancelled.
 - **Automatic backups:** once a week at launch the history database is copied to `Application Support/Focus/Backups/auto-<date>/`; the newest four are kept. Copies made by hand are never touched. Nothing leaves the Mac.
-- **Extension updates:** once the Edge extension has been set up, the app refreshes its copy at every launch, so after an update you only reload the extension in `edge://extensions`.
+- **Extension updates:** once the Edge extension has been set up, the app refreshes its copy at every launch, so after an update you only reload the extension in `edge://extensions`. Pages that were already open keep the script they loaded with, so refresh them afterwards.
 - **Dates:** correct across midnight, daylight-saving changes, time-zone changes, and the locale's first weekday.
 - **Notifications:** scheduled when a session starts (so they fire even if the app is busy) and cancelled on pause, stop or skip.
 
@@ -281,7 +281,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 - About 0% CPU while idle. While running, the UI updates once per second, and only while visible.
 - Memory under ~80 MB.
 - The stats window opens in under 200 ms with 5 years of data (~10,000 sessions); aggregates are computed off the main thread.
-- The extension polls `/status` at most every 5 s and does nothing on pages that aren't distracting sites or YouTube.
+- Every visible page polls `/status` every 5 s, whatever the site: a page opened before the app was running, or before its site was listed, has to notice a session later. The background worker answers from a 3 s cache, so the app gets at most one request per 3 s however many tabs are open. Hidden tabs don't poll.
 
 ### Testing
 - **Unit tests (Swift Testing):**
@@ -290,7 +290,7 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
   - Streaks (today not yet met, gaps, DST).
   - Day and week bucketing.
 - **SwiftUI Previews** for every view in: light, dark, empty data, typical data, heavy data (5 years), and long topic names.
-- **Extension tests:** domain matching (`www.`, subdomains, look-alikes such as `notfacebook.com` must *not* match), and a YouTube selector smoke test.
+- **Extension tests:** domain matching (`www.`, subdomains, look-alikes such as `notfacebook.com` must *not* match), that a page notices a session started after it loaded (even with the app closed, or its site unlisted, at load), and a YouTube selector smoke test.
 
 ### Definition of done (every phase)
 - [ ] Builds with **zero warnings**.
@@ -341,7 +341,7 @@ Focus.app listens on `http://127.0.0.1:47823` (localhost only; it rejects non-lo
 | GET | `/status` | `{ "inSession": true, "endsAt": "ISO-8601", "subject": "Math", "distractingSites": ["facebook.com", …], "warnedTargets": ["facebook.com"] }` |
 | POST | `/slip` | `{ "kind": "website" \| "youtubeShorts", "target": "facebook.com", "continued": true }`; add `"purpose": true` (with `continued: false`) for "I need this", which records no slip |
 
-- The extension polls `/status` every ~5 s and on tab change.
+- Every visible page polls `/status` every 5 s, and again when its tab becomes visible.
 - If Focus.app isn't running, the extension does nothing (YouTube looks normal).
 
 ---
@@ -363,7 +363,7 @@ Focus/
 │   ├── warn.js                   ← website reminders
 │   ├── popup.html / popup.js     ← toolbar status
 │   └── icons/
-├── extension-tests/              ← node tests for domain matching
+├── extension-tests/              ← node tests for domain matching and page polling
 └── FocusApp/
     ├── project.yml               ← XcodeGen spec (generates Focus.xcodeproj)
     ├── Focus/
@@ -412,7 +412,7 @@ Run the same command again after changing the code.
 - After adding or removing files, regenerate the project: `cd FocusApp && xcodegen generate`.
 - Tests from the terminal:
   `xcodebuild -project FocusApp/Focus.xcodeproj -scheme Focus -destination 'platform=macOS' test`
-- Extension tests: `node --test extension-tests/domain.test.js`
+- Extension tests: `node --test extension-tests/*.test.js`
 - Render every screen with sample data (light + dark) to PNGs, without touching real data:
   `FocusApp/build/DerivedData/Build/Products/Debug/Focus.app/Contents/MacOS/Focus --snapshots ~/Desktop/focus-snapshots`
 - Regenerate assets: `swift scripts/make_icons.swift`, `python3 scripts/make_sounds.py`.
