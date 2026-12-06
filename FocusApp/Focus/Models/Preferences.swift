@@ -69,6 +69,10 @@ final class Preferences {
     /// Changes today only.
     func setTodayTarget(_ minutes: Int) { goalHistory.setTarget(clampTarget(minutes), on: StudyDay.today) }
 
+    /// Only the current study day can be marked, so past days stay as they were.
+    var isRestToday: Bool { goalHistory.isRest(StudyDay.today) }
+    func setRestToday(_ on: Bool) { goalHistory.setRest(on, on: StudyDay.today) }
+
     private func clampTarget(_ minutes: Int) -> Int {
         min(GoalHistory.range.upperBound, max(GoalHistory.range.lowerBound, minutes))
     }

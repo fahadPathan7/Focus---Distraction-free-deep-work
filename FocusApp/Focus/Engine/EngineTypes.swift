@@ -10,6 +10,8 @@ nonisolated struct SlipDraft: Codable, Equatable, Sendable {
     var kind: SlipKind
     var target: String
     var continued: Bool
+    /// "I need this": allowed for study, so it isn't a slip.
+    var needed: Bool?
 }
 
 /// A focus session in progress. Time is derived from dates, never from counting ticks,
@@ -27,9 +29,6 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     // Optional so a session saved by an earlier version still loads.
     var pausedAt: Date?
     var pauseOffsets: [Double]?
-    /// Apps and sites the user said they need for study. Not slips, and not warned about again.
-    var allowedTargets: [String]?
-
     /// Pauses shorter than this don't break concentration (misclicks, a sip of water).
     static let pauseAllowance: TimeInterval = 60
 
@@ -58,7 +57,7 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
 
     /// Targets that shouldn't be warned about again this session.
     var continuedTargets: Set<String> {
-        Set(slips.filter(\.continued).map(\.target)).union(allowedTargets ?? [])
+        Set(slips.filter { $0.continued || $0.needed == true }.map(\.target))
     }
 
     func finished(endedAt: Date, focused: Double, completed: Bool) -> FinishedSession {
@@ -129,6 +128,8 @@ nonisolated struct RecoveryInfo: Equatable, Sendable {
     var subjectID: UUID
     var focusedSeconds: Double
     var plannedSeconds: Double
+    /// When the app last saved, i.e. roughly when it stopped running.
+    var savedAt: Date
 }
 
 enum EngineEvent: Equatable {

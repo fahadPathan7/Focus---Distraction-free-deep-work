@@ -88,6 +88,33 @@ enum ExtensionInstaller {
     /// A stable folder outside the app bundle, so Edge keeps finding it after app updates.
     static var installedURL: URL { Persistence.supportDirectory.appending(path: "Edge Extension") }
 
+    /// Keeps the copy Edge loads in step with the app. Does nothing until the extension has been set up once.
+    static func refreshIfInstalled() {
+        guard let source = Bundle.main.url(forResource: "extension", withExtension: nil),
+              FileManager.default.fileExists(atPath: installedURL.path) else { return }
+        guard !sameContents(source, installedURL) else { return }
+        let fm = FileManager.default
+        do {
+            try fm.removeItem(at: installedURL)
+            try fm.copyItem(at: source, to: installedURL)
+        } catch {
+            Log.app.error("Extension refresh failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private static func sameContents(_ a: URL, _ b: URL) -> Bool {
+        let fm = FileManager.default
+        func files(_ root: URL) -> [String: Data] {
+            var result: [String: Data] = [:]
+            for case let url as URL in fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) ?? NSEnumerator() {
+                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                result[String(url.path.dropFirst(root.path.count))] = try? Data(contentsOf: url)
+            }
+            return result
+        }
+        return files(a) == files(b)
+    }
+
     /// Copies the bundled extension to Application Support and shows it in Finder.
     static func revealInFinder() {
         guard let source = Bundle.main.url(forResource: "extension", withExtension: nil) else { return }

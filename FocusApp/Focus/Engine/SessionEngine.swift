@@ -148,10 +148,10 @@ final class SessionEngine {
         changed()
     }
 
-    /// "I need this": no slip is recorded and the target isn't warned about again this session.
-    func allowTarget(_ target: String) {
+    /// "I need this": kept in the history as a note, never as a slip, and the target isn't warned about again this session.
+    func allowTarget(_ target: String, kind: SlipKind) {
         guard var run = focusRun else { return }
-        run.allowedTargets = (run.allowedTargets ?? []) + [target]
+        run.slips.append(SlipDraft(at: clock.now, kind: kind, target: target, continued: false, needed: true))
         phase = .focusing(run)
         changed()
     }
@@ -276,7 +276,7 @@ final class SessionEngine {
             notifier.cancelAll()
             recovering = (run, state.savedAt)
             return RecoveryInfo(subjectID: run.subjectID, focusedSeconds: run.focused(at: state.savedAt),
-                                plannedSeconds: run.plannedSeconds)
+                                plannedSeconds: run.plannedSeconds, savedAt: state.savedAt)
         }
     }
 

@@ -87,7 +87,8 @@ final class HistoryStore: SessionRecorder {
         if !s.pauseOffsets.isEmpty { session.pauseData = try? JSONEncoder().encode(s.pauseOffsets) }
         context.insert(session)
         for slip in s.slips {
-            let event = SlipEvent(id: slip.id, at: slip.at, kindRaw: slip.kind.rawValue,
+            let event = SlipEvent(id: slip.id, at: slip.at,
+                                  kindRaw: (slip.needed == true ? "needed." : "") + slip.kind.rawValue,
                                   target: slip.target, continued: slip.continued)
             context.insert(event)
             event.session = session

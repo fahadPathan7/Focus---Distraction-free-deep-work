@@ -133,11 +133,13 @@ struct SessionEngineTests {
     @Test func needingATargetForStudyIsNotASlip() {
         let h = EngineHarness()
         h.engine.startFocus(subjectID: subject, minutes: 25)
-        h.engine.allowTarget("reddit.com")
+        h.engine.allowTarget("reddit.com", kind: .website)
         #expect(h.engine.hasContinued("reddit.com")) // not warned about again
         h.clock.advance(1500)
         h.engine.tick()
-        #expect(h.recorder.recorded.first?.slips.isEmpty == true)
+        // Kept as a note in the history, never counted as a slip.
+        #expect(h.recorder.recorded.first?.slips.count == 1)
+        #expect(h.recorder.recorded.first?.slips.first?.needed == true)
         #expect(h.engine.pendingRating?.continuedSlips == 0)
     }
 

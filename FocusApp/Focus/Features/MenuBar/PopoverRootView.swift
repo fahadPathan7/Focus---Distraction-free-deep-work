@@ -92,6 +92,7 @@ struct TodaySummaryRow: View {
                     .shadow(color: Color.focusTint.opacity(glow ? 0.7 : 0), radius: glow ? 8 : 0)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reached ? "Daily target met"
+                         : prefs.goalHistory.isRest(day) ? "Today · rest day"
                          : prefs.goalHistory.isOverridden(day) ? "Today · target changed" : "Today")
                         .font(.caption)
                         .foregroundStyle(.secondary)

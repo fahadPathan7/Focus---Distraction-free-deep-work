@@ -14,6 +14,8 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     let continuedSlips: Int
     /// Focused-seconds offsets where a pause of at least a minute happened.
     var pauseOffsets: [Double] = []
+    /// Times the user said "I need this" for study (not slips).
+    var neededCount = 0
 
     /// Lengths of the unbroken pieces of the session.
     var stretches: [Double] {
@@ -106,17 +108,20 @@ nonisolated struct GoalHistory: Codable, Hashable, Sendable {
     private(set) var weekly: [String: [Int]]
     /// "yyyy-MM-dd" → target for that date only.
     private(set) var overrides: [String: Int] = [:]
+    /// "yyyy-MM-dd" of days marked as rest.
+    private(set) var rest: Set<String> = []
 
     /// `minutes` for every weekday, applying until the first change.
     init(minutes: Int) { weekly = [Self.beginning: Array(repeating: minutes, count: 7)] }
 
-    private enum CodingKeys: String, CodingKey { case weekly, overrides, entries }
+    private enum CodingKeys: String, CodingKey { case weekly, overrides, entries, rest }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let weekly = try c.decodeIfPresent([String: [Int]].self, forKey: .weekly) {
             self.weekly = weekly
             overrides = try c.decodeIfPresent([String: Int].self, forKey: .overrides) ?? [:]
+            rest = try c.decodeIfPresent(Set<String>.self, forKey: .rest) ?? []
         } else {
             // Earlier format: one target for every day, "date → minutes".
             let entries = try c.decode([String: Int].self, forKey: .entries)
@@ -128,6 +133,7 @@ nonisolated struct GoalHistory: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(weekly, forKey: .weekly)
         try c.encode(overrides, forKey: .overrides)
+        if !rest.isEmpty { try c.encode(rest, forKey: .rest) }
     }
 
     static func key(_ date: Date, calendar: Calendar) -> String {
@@ -149,6 +155,15 @@ nonisolated struct GoalHistory: Codable, Hashable, Sendable {
     func minutes(on date: Date, calendar: Calendar = .current) -> Int {
         overrides[Self.key(date, calendar: calendar)]
             ?? defaultMinutes(weekday: calendar.component(.weekday, from: date), asOf: date, calendar: calendar)
+    }
+
+    func isRest(_ date: Date, calendar: Calendar = .current) -> Bool {
+        rest.contains(Self.key(date, calendar: calendar))
+    }
+
+    mutating func setRest(_ on: Bool, on date: Date, calendar: Calendar = .current) {
+        let key = Self.key(date, calendar: calendar)
+        if on { rest.insert(key) } else { rest.remove(key) }
     }
 
     func isOverridden(_ date: Date, calendar: Calendar = .current) -> Bool {
@@ -183,6 +198,8 @@ nonisolated struct DayStats: Identifiable, Hashable, Sendable {
     var slips = 0
     var bySubject: [UUID?: Double] = [:]
     var score = 0
+    /// A day marked as rest: not counted for targets, score averages or streaks.
+    var isRest = false
 
     var goalMet: Bool { goalSeconds > 0 ? focusSeconds >= goalSeconds : focusSeconds > 0 }
 
@@ -229,12 +246,14 @@ nonisolated struct StatsCalculator: Sendable {
         goalHistory.map { Double($0.minutes(on: day, calendar: calendar) * 60) } ?? goalSeconds
     }
 
+    func isRest(_ day: Date) -> Bool { goalHistory?.isRest(day, calendar: calendar) ?? false }
+
     /// Groups sessions by the study day they **started** in.
     func dayMap(_ snapshots: [SessionSnapshot]) -> [Date: DayStats] {
         var map: [Date: DayStats] = [:]
         for s in snapshots {
             let day = StudyDay.of(s.startedAt, calendar: calendar)
-            var stats = map[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day))
+            var stats = map[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day), isRest: isRest(day))
             stats.focusSeconds += s.focusedSeconds
             stats.sessionCount += 1
             stats.completedCount += s.completed ? 1 : 0
@@ -256,7 +275,9 @@ nonisolated struct StatsCalculator: Sendable {
         var result: [DayStats] = []
         var day = calendar.startOfDay(for: interval.start)
         while day < interval.end {
-            result.append(days[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day)))
+            var stats = days[day] ?? DayStats(day: day, goalSeconds: goalSeconds(on: day))
+            stats.isRest = isRest(day)
+            result.append(stats)
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
         }
@@ -279,7 +300,7 @@ nonisolated struct StatsCalculator: Sendable {
             allSessions += d.sessions
             for (k, v) in d.bySubject { summary.bySubject[k, default: 0] += v }
         }
-        let scoredDays = all.filter { $0.day <= todayStart && $0.day >= firstDay }
+        let scoredDays = all.filter { $0.day <= todayStart && $0.day >= firstDay && !$0.isRest }
         if !scoredDays.isEmpty {
             summary.score = Int((Double(scoredDays.map(\.score).reduce(0, +)) / Double(scoredDays.count)).rounded())
         }
@@ -309,20 +330,31 @@ nonisolated struct StatsCalculator: Sendable {
         var info = StreakInfo()
         let todayStart = StudyDay.of(today, calendar: calendar)
 
-        var cursor = metDays.contains(todayStart)
+        // Rest days neither add to a streak nor break it.
+        var cursor = metDays.contains(todayStart) || isRest(todayStart)
             ? todayStart
             : (calendar.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart)
-        while metDays.contains(cursor) {
-            info.current += 1
+        while metDays.contains(cursor) || isRest(cursor) {
+            if metDays.contains(cursor) { info.current += 1 }
             guard let prev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
             cursor = prev
+        }
+
+        /// True when only rest days lie between `a` and `b`.
+        func connects(_ a: Date, _ b: Date) -> Bool {
+            var day = calendar.date(byAdding: .day, value: 1, to: a) ?? b
+            while day < b {
+                if !isRest(day) { return false }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return false }
+                day = next
+            }
+            return true
         }
 
         var run = 0
         var previous: Date?
         for day in metDays.sorted() {
-            if let previous, let expected = calendar.date(byAdding: .day, value: 1, to: previous),
-               calendar.isDate(expected, inSameDayAs: day) {
+            if let previous, connects(previous, day) {
                 run += 1
             } else {
                 run = 1

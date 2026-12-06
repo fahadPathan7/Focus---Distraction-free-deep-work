@@ -32,6 +32,8 @@ nonisolated enum GoalDayStatus: Equatable, Sendable {
     case missed
     /// Today, not past half yet (grey).
     case open
+    /// A rest day: not counted.
+    case rest
 
     init(done: Int, total: Int, isClosed: Bool) {
         if total > 0 && done >= total {
@@ -83,8 +85,8 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
         habit.name(on: Self.key(date, calendar))
     }
 
-    /// Ticks or unticks. Only today can change (a day closes at midnight).
-    mutating func toggle(_ id: UUID, on date: Date, now: Date = .now, calendar: Calendar = .current) {
+    /// Ticks or unticks. Only today can change (a day closes at 4 AM, like the study day).
+    mutating func toggle(_ id: UUID, on date: Date, now: Date = StudyDay.today, calendar: Calendar = .current) {
         guard calendar.isDate(date, inSameDayAs: now), habits.contains(where: { $0.id == id }) else { return }
         let key = Self.key(date, calendar)
         var set = done[key] ?? []
@@ -146,7 +148,8 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
     /// When to send the evening reminder over the next week; today is left out once everything is done.
     static func reminderDates(now: Date, minutesAfterMidnight: Int, todayComplete: Bool,
                               days: Int = 7, calendar: Calendar = .current) -> [Date] {
-        let today = calendar.startOfDay(for: now)
+        // A day's reminder belongs to its study day, which only starts at 4 AM.
+        let today = StudyDay.of(now, calendar: calendar)
         return (0..<days).compactMap { offset in
             guard !(offset == 0 && todayComplete),
                   let day = calendar.date(byAdding: .day, value: offset, to: today),
@@ -192,9 +195,10 @@ extension HabitBook {
         return result
     }
 
-    func tally(_ days: [Date], calendar: Calendar = .current) -> GoalTally {
+    /// Rest days are left out (`isRest`).
+    func tally(_ days: [Date], calendar: Calendar = .current, isRest: (Date) -> Bool = { _ in false }) -> GoalTally {
         var result = GoalTally()
-        for day in days {
+        for day in days where !isRest(day) {
             let progress = progress(on: day, calendar: calendar)
             guard progress.total > 0 else { continue }
             result.days += 1
@@ -205,27 +209,29 @@ extension HabitBook {
     }
 
     /// The tally of the tracked days inside `interval`.
-    func tally(in interval: DateInterval, today: Date, calendar: Calendar = .current) -> GoalTally {
+    func tally(in interval: DateInterval, today: Date, calendar: Calendar = .current,
+               isRest: (Date) -> Bool = { _ in false }) -> GoalTally {
         tally(trackedDays(today: today, calendar: calendar).filter { $0 >= interval.start && $0 < interval.end },
-              calendar: calendar)
+              calendar: calendar, isRest: isRest)
     }
 
     /// Finished calendar weeks with all seven days at 100%.
-    func perfectWeeks(today: Date, calendar: Calendar = .current) -> Int {
+    func perfectWeeks(today: Date, calendar: Calendar = .current, isRest: (Date) -> Bool = { _ in false }) -> Int {
         let weeks = Dictionary(grouping: trackedDays(today: today, calendar: calendar)) {
             calendar.dateInterval(of: .weekOfYear, for: $0)?.start ?? $0
         }
         return weeks.filter { start, days in
             guard let end = calendar.dateInterval(of: .weekOfYear, for: start)?.end, end <= today else { return false }
-            return days.count == 7 && tally(days, calendar: calendar).perfectDays == 7
+            let active = days.filter { !isRest($0) }
+            return days.count == 7 && !active.isEmpty && tally(active, calendar: calendar).perfectDays == active.count
         }.count
     }
 
     /// Days in a row at 100%. Today doesn't break it until it's over.
-    func perfectStreak(today: Date, calendar: Calendar = .current) -> StreakInfo {
+    func perfectStreak(today: Date, calendar: Calendar = .current, isRest: (Date) -> Bool = { _ in false }) -> StreakInfo {
         var info = StreakInfo()
         var run = 0
-        for day in trackedDays(today: today, calendar: calendar) {
+        for day in trackedDays(today: today, calendar: calendar) where !isRest(day) {
             let progress = progress(on: day, calendar: calendar)
             if progress.total > 0 && progress.done == progress.total {
                 run += 1

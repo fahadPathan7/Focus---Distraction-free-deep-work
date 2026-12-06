@@ -51,7 +51,7 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
         for (index, date) in dates.prefix(7).enumerated() {
             let content = UNMutableNotificationContent()
             content.title = "Daily goals"
-            content.body = Calendar.current.isDateInToday(date) && !todayLeft.isEmpty
+            content.body = StudyDay.of(date) == StudyDay.today && !todayLeft.isEmpty
                 ? "Still to tick: \(todayLeft.joined(separator: ", "))"
                 : "Tick off today's goals."
             add(prefix + String(index), content, at: date)

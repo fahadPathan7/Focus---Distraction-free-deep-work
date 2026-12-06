@@ -22,6 +22,7 @@
 		4AD139B8E922CE186BE3CF2D /* WindowCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C613C85BB610C54195E89 /* WindowCoordinator.swift */; };
 		4C33DA12DE2779552FB7D111 /* EngineTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8184A6C60B22FEF0368CFFCD /* EngineTypes.swift */; };
 		4CF16EBD7A9C20BD7C7A1F0C /* FloatingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B20BA02E12081F79B1C785 /* FloatingPanel.swift */; };
+		4EEE7CFE7746B53B9DE02643 /* RestAndBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27F824012CEE0AB31C5BB8E /* RestAndBackupTests.swift */; };
 		5286EB712A6631E2018024E1 /* Habits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB7EDCCFB1CD7558503473B /* Habits.swift */; };
 		59C423B0B595657FF8C25BEB /* SessionEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40A3C66B5BE8263B8385A64 /* SessionEngineTests.swift */; };
 		617D7D9742EEE5F6E02536A3 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25DE0D9829C110681D88DD59 /* Tokens.swift */; };
@@ -40,6 +41,7 @@
 		8B15A388A5FF7F0B208640A8 /* SnapshotRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C5DF4616ED7830D6D900A8E /* SnapshotRunner.swift */; };
 		9006456EA4B2CBF2CD346FF2 /* StatusItemController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B58D11B710323D629D71B209 /* StatusItemController.swift */; };
 		910086E263BE0F773661CAFE /* BreakOverPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79A06F715AB5B3669BB4EE98 /* BreakOverPanel.swift */; };
+		9FBC25F0A3663B18696FC7A6 /* AutoBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBC203805DD2E46E7F1C2169 /* AutoBackup.swift */; };
 		A588FD99BBF5474EB26D64FC /* LocalServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F473F030248C5DA252D8305 /* LocalServer.swift */; };
 		A904CF44715590ED248AD9EB /* StatsCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABEF6E7627D989A0D3E753D5 /* StatsCharts.swift */; };
 		AEEA50AD07B70400026BA686 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD327EDB027D82BB09A6D677 /* Components.swift */; };
@@ -107,8 +109,10 @@
 		D1A69097F61E2F8E3D72ACE4 /* extension */ = {isa = PBXFileReference; lastKnownFileType = folder; name = extension; path = ../extension; sourceTree = SOURCE_ROOT; };
 		D34F79E25C5476CDAE91322E /* FocusTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FocusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB9497894FC4914840F26ADA /* break-end.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "break-end.wav"; sourceTree = "<group>"; };
+		DBC203805DD2E46E7F1C2169 /* AutoBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoBackup.swift; sourceTree = "<group>"; };
 		DD327EDB027D82BB09A6D677 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		E0FD41CBE6699107BDDF6557 /* StatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsView.swift; sourceTree = "<group>"; };
+		E27F824012CEE0AB31C5BB8E /* RestAndBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestAndBackupTests.swift; sourceTree = "<group>"; };
 		E49398C955EA7DF1AF7B852A /* StatsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsModel.swift; sourceTree = "<group>"; };
 		E66F907C1275793EE2493B84 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E8B20BA02E12081F79B1C785 /* FloatingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanel.swift; sourceTree = "<group>"; };
@@ -130,6 +134,7 @@
 		3407D554E3367533B2ED3E1E /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				DBC203805DD2E46E7F1C2169 /* AutoBackup.swift */,
 				7AB7EDCCFB1CD7558503473B /* Habits.swift */,
 				1799C396759A4571133ADE4A /* HistoryStore.swift */,
 				83F56C6ABF3461BD50D7B0DE /* Models.swift */,
@@ -221,6 +226,7 @@
 			children = (
 				CA09C739F0F795EF2392E5F8 /* HabitTests.swift */,
 				3FDABB00FB95D62DEBEDFAA8 /* HistoryStoreTests.swift */,
+				E27F824012CEE0AB31C5BB8E /* RestAndBackupTests.swift */,
 				B4C5C7EA67EB5B41AF923B13 /* ScoringTests.swift */,
 				F40A3C66B5BE8263B8385A64 /* SessionEngineTests.swift */,
 				12B8D318D69A266199C08C90 /* TestSupport.swift */,
@@ -427,6 +433,7 @@
 				F7FA86EE9767AF31F1346330 /* AppDelegate.swift in Sources */,
 				7A36C4C74D86D0319A59B808 /* AppEnvironment.swift in Sources */,
 				F0B3F7509FDEDE3AD15C790A /* AppWatcher.swift in Sources */,
+				9FBC25F0A3663B18696FC7A6 /* AutoBackup.swift in Sources */,
 				910086E263BE0F773661CAFE /* BreakOverPanel.swift in Sources */,
 				AEEA50AD07B70400026BA686 /* Components.swift in Sources */,
 				7B08CAFE03FD87DFD14D68CA /* DailyGoalsList.swift in Sources */,
@@ -469,6 +476,7 @@
 			files = (
 				6AC96C445E093F64ECB5BBB5 /* HabitTests.swift in Sources */,
 				07326A70D2A6BFA12891126F /* HistoryStoreTests.swift in Sources */,
+				4EEE7CFE7746B53B9DE02643 /* RestAndBackupTests.swift in Sources */,
 				21A93D924A0D0EADD4FD8B46 /* ScoringTests.swift in Sources */,
 				59C423B0B595657FF8C25BEB /* SessionEngineTests.swift in Sources */,
 				31ADA4BC602F7CE3052C7198 /* TestSupport.swift in Sources */,

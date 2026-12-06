@@ -10,16 +10,18 @@ struct GoalsStatsView: View {
 
     var body: some View {
         let book = prefs.habitBook
-        let today = calendar.startOfDay(for: .now)
+        let today = StudyDay.today
         let interval = model.interval
         let first = book.firstDay(calendar: calendar) ?? today
         let monthDays = model.series(interval).map(\.day)
         let tracked = monthDays.filter { $0 >= first && $0 <= today }
-        let month = book.tally(tracked, calendar: calendar)
+        let isRest: (Date) -> Bool = { prefs.goalHistory.isRest($0, calendar: calendar) }
+        let month = book.tally(tracked, calendar: calendar, isRest: isRest)
         let todayProgress = book.progress(on: today, calendar: calendar)
-        let week = book.tally(in: model.calculator.interval(.weekOfYear, containing: today), today: today, calendar: calendar)
+        let week = book.tally(in: model.calculator.interval(.weekOfYear, containing: today), today: today,
+                              calendar: calendar, isRest: isRest)
         let year = book.tally(in: model.calculator.interval(.year, containing: interval.start), today: today,
-                              calendar: calendar)
+                              calendar: calendar, isRest: isRest)
         let monthName = interval.start.formatted(.dateTime.month(.wide))
         let yearName = interval.start.formatted(.dateTime.year())
         // The picked day while it's in the shown month; otherwise today or the month's last tracked day.
@@ -50,7 +52,9 @@ struct GoalsStatsView: View {
 
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     if let selected {
-                        SectionHeader(title: title(for: selected), subtitle: nil)
+                        SectionHeader(title: title(for: selected),
+                                      subtitle: prefs.goalHistory.isRest(selected, calendar: calendar)
+                                          ? "Rest day: not counted in averages" : nil)
                         GoalChecklist(day: selected)
                     } else {
                         SectionHeader(title: "Nothing to show", subtitle: "No goals were tracked in this month.")
@@ -62,8 +66,9 @@ struct GoalsStatsView: View {
     }
 
     private func title(for day: Date) -> String {
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        if calendar.isDate(day, inSameDayAs: StudyDay.today) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: StudyDay.today),
+           calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
         return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 }
@@ -96,12 +101,13 @@ private struct GoalMonthGrid: View {
     @ViewBuilder private func cell(_ day: Date, calendar: Calendar) -> some View {
         let isTracked = tracked.contains(day)
         let progress = prefs.habitBook.progress(on: day, calendar: calendar)
-        let status = GoalDayStatus(done: progress.done, total: progress.total,
-                                   isClosed: !calendar.isDateInToday(day))
+        let status = prefs.goalHistory.isRest(day, calendar: calendar)
+            ? GoalDayStatus.rest
+            : GoalDayStatus(done: progress.done, total: progress.total, isClosed: !calendar.isDate(day, inSameDayAs: StudyDay.today))
         let fill = isTracked ? status.color : GoalDayStatus.open.color
         let content = VStack(spacing: 1) {
             Text("\(calendar.component(.day, from: day))")
-                .font(.callout.weight(calendar.isDateInToday(day) ? .bold : .regular))
+                .font(.callout.weight(calendar.isDate(day, inSameDayAs: StudyDay.today) ? .bold : .regular))
             Text(isTracked ? "\(HabitBook.percent(done: progress.done, total: progress.total))%" : " ")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -134,6 +140,7 @@ private extension GoalDayStatus {
         case .most: Color.orange.opacity(0.45)
         case .missed: Color.red.opacity(0.32)
         case .open: Color.primary.opacity(0.05)
+        case .rest: Color.gray.opacity(0.3)
         }
     }
 }

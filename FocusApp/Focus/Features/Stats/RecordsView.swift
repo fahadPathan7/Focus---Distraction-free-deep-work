@@ -69,9 +69,10 @@ struct RecordsView: View {
     private var goalRecords: some View {
         let book = prefs.habitBook
         let calendar = model.calendar
-        let all = book.tally(book.trackedDays(today: .now, calendar: calendar), calendar: calendar)
-        let weeks = book.perfectWeeks(today: .now, calendar: calendar)
-        let streak = book.perfectStreak(today: .now, calendar: calendar)
+        let isRest: (Date) -> Bool = { prefs.goalHistory.isRest($0, calendar: calendar) }
+        let all = book.tally(book.trackedDays(today: StudyDay.today, calendar: calendar), calendar: calendar, isRest: isRest)
+        let weeks = book.perfectWeeks(today: StudyDay.today, calendar: calendar, isRest: isRest)
+        let streak = book.perfectStreak(today: StudyDay.today, calendar: calendar, isRest: isRest)
         return grid {
             RecordCard(title: "Perfect days", systemImage: "checklist",
                        value: "\(all.perfectDays)",
@@ -140,12 +141,13 @@ struct RecordsView: View {
 
     // MARK: - Pieces
 
-    /// Goals follow calendar days (they close at midnight).
+    /// Goals follow the study day, like everything else (they close at 4 AM).
     private func goalTally(_ period: ReportPeriod, offset: Int) -> GoalTally {
         let calendar = model.calendar
-        let anchor = calendar.date(byAdding: period.component, value: offset, to: .now) ?? .now
+        let anchor = calendar.date(byAdding: period.component, value: offset, to: StudyDay.today) ?? StudyDay.today
         let interval = model.calculator.interval(period.component, containing: anchor)
-        return prefs.habitBook.tally(in: interval, today: .now, calendar: calendar)
+        return prefs.habitBook.tally(in: interval, today: StudyDay.today, calendar: calendar,
+                                     isRest: { prefs.goalHistory.isRest($0, calendar: calendar) })
     }
 
     private func completionChange(_ now: GoalTally, _ before: GoalTally, label: String) -> StatCard.Delta? {

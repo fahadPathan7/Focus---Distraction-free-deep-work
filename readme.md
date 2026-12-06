@@ -53,7 +53,7 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 - Also asked after a session stopped early, once the 5-second undo window has passed.
 
 ### Distractions: soft warning (no hard blocking)
-- **Distracting Mac apps** (user-editable list, e.g. WhatsApp, Discord, Messages, Telegram): when one comes to the front during a focus session, a calm floating panel appears: *"You're in a focus session · 32 min left"* with **Go back** (default), **I need this** and **Continue anyway**. Continue records a **slip**. **I need this** is for when you have a real reason (a PDF you need, say): it lets you through and is **not** a slip. Go back returns to the previous app.
+- **Distracting Mac apps** (user-editable list, e.g. WhatsApp, Discord, Messages, Telegram): when one comes to the front during a focus session, a calm floating panel appears: *"You're in a focus session · 32 min left"* with **Go back** (default), **I need this** and **Continue anyway**. Continue records a **slip**. **I need this** is for when you have a real reason (a PDF you need, say): it lets you through and is **not** a slip. Today's session list notes it ("1 needed for study"). Go back returns to the previous app.
 - **Distracting websites** (user-editable list, e.g. facebook.com, instagram.com, x.com, reddit.com): the Edge extension shows the same panel on the page. Continue records a slip; I need this doesn't. **Go back** switches to the tab you were on before (never to an earlier page in the same tab, which could be one more warning, hundreds of times); with no such tab it opens a new one and leaves the site's tab as it was. Matches the domain and all its subdomains.
 - After you choose **Continue anyway** or **I need this** for an app or site, it won't warn again that session, so you are never nagged in a loop. (If you chose Go back, it reminds you again next time.)
 - Outside focus sessions nothing is warned or recorded.
@@ -97,7 +97,7 @@ Only during a focus session:
 - A checklist of things to do every day, separate from the focus score. Starts with: slept before 1 AM last night, woke up before 8 AM, exercise 10 minutes, pray at least once, meditate 10 minutes, study at least 1h. **You tick every goal yourself**; goals never read focus time. Ticking takes one click; unticking takes two (the row asks "Click again to untick" for 3 seconds).
 - Tick them in the menu bar popover (shown when no session is running; the list folds away and stays folded or open until you change it).
 - Sleep is ticked the morning after and counts for the day you tick it.
-- A day's goals **close at midnight**: past days are final and read-only. Adding, renaming or removing a goal applies from today only.
+- A day's goals **close at 4 AM**, like the study day: past days are final and read-only. Adding, renaming or removing a goal applies from today only.
 - Settings → Goals: add, rename, reorder and remove. Adding or removing never changes earlier days.
 - **Goals are measured only in percentages** (the number of goals can differ between days). A week, month or year is the average of its days' percentages. No per-goal statistics, so renaming a goal never mixes two meanings.
 - Stats → Goals: today, this week, the month's average with its number of perfect (100%) days, the year's average, and a month calendar (click a day to see it; green = 100%, orange = more than half, red = half or fewer on a closed day, grey = today below that, or untracked).
@@ -106,6 +106,7 @@ Only during a focus session:
 
 ### Stats window
 - A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
+- **Rest days:** the Today page has a **Rest day** switch for the current day only (past days stay as they were). A rest day is left out of targets met, score and rating averages, goal percentages and perfect-day counts; streaks (focus and goals) skip over it instead of breaking, and it shows grey in charts and calendars.
 - **Today:** a ring with focus time vs that day's target and a met / not met flag; beside it, day score, average rating, slips, pauses (1 minute or longer), longest unbroken stretch and session count; each session with its pauses and slips; and the score breakdown, where clicking a row shows its calculation.
 - **Cards (week, month, year):** focus time, targets met, score, average rating.
 - **Week, Month and Year summary:** focus time sits in a large tinted panel (with the daily average and the change from the period before), beside four cards in two rows. Week and Month: targets met, score, average rating, slips. Year: targets met, average score, average rating, best streak.
@@ -208,8 +209,8 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 - **Toolbar:** period title ("Dec 1 – 7, 2026") with ‹ › arrows and a "Today" button.
 - **Stat cards row:** Focus time · Score · Avg rating · Slips, each with a small delta vs the previous period ("▲ 12%" in green, "▼ 5%" in secondary; never red).
 - **Charts (Swift Charts):**
-  - Stacked bars per day by topic color, with rounded bar tops.
-  - A goal line as a dashed rule.
+  - Focus hours per day, colored by target (green met, red not met, blue while the day is still in progress, grey for a rest day), with rounded bar tops.
+  - Each day's target as a short line.
   - Hover shows a tooltip (date, hours, score, topics).
 - **Year heatmap:** 53 columns × 7 rows of rounded squares, 5 intensity steps of the accent color, month labels on top, weekday labels on the side, today outlined. Hover tooltip: "Tue, Dec 1 · 3h 20m · score 82".
 - **Records:** cards for best day, best week, and longest streak, plus the weekly and monthly reports.
@@ -270,7 +271,9 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 ### Correctness
 - **Timer accuracy:** remaining time is computed from `endsAt - now`, never by counting ticks. It stays correct through Mac sleep, app nap and CPU load.
 - **Sleep and wake:** wall-clock time keeps running while the Mac sleeps (you may be reading on paper). If the session ended during sleep, completion fires on wake.
-- **Crash, quit or shutdown recovery:** the active session is persisted on every state change, every 15 s, and when the app quits (shutting down included). On relaunch: "You had a session in progress (Math, 23 min). Resume / Save as incomplete."
+- **Crash, quit or shutdown recovery:** the active session is persisted on every state change, every 15 s, and when the app quits (shutting down included). On relaunch: "You had a session in progress (Math, 23 min). Resume / Save as incomplete." If Focus was closed for more than 30 minutes, **Save as incomplete** is the default and the message says how long it was closed. A stale "session complete" reminder from before is cancelled.
+- **Automatic backups:** once a week at launch the history database is copied to `Application Support/Focus/Backups/auto-<date>/`; the newest four are kept. Copies made by hand are never touched. Nothing leaves the Mac.
+- **Extension updates:** once the Edge extension has been set up, the app refreshes its copy at every launch, so after an update you only reload the extension in `edge://extensions`.
 - **Dates:** correct across midnight, daylight-saving changes, time-zone changes, and the locale's first weekday.
 - **Notifications:** scheduled when a session starts (so they fire even if the app is busy) and cancelled on pause, stop or skip.
 
@@ -325,7 +328,7 @@ Settings     dailyGoalMinutes, breakMinutes, lastSessionMinutes, lastSubjectId,
              soundsOn, launchAtLogin, hasCompletedOnboarding
 ActiveState  (persisted engine state for crash recovery)
 ```
-Only slips where the user chose **Continue** count toward scores. "Go back" is stored but not penalized. "I need this" is not stored as a slip at all; the session just remembers not to warn about that app or site again.
+Only slips where the user chose **Continue** count toward scores. "Go back" is stored but not penalized. "I need this" is stored as a note (`kindRaw` begins `needed.`, `continued` false), never counted as a slip; the session also remembers not to warn about that app or site again.
 
 ---
 

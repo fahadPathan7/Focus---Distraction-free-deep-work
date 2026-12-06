@@ -186,7 +186,7 @@ struct GeneralSettingsView: View {
             } footer: {
                 Text("Your usual target for each weekday. Changes apply from today. To change only today, "
                      + "use the arrows next to Today in the menu.\n"
-                     + "A study day resets at 4 AM: a session started before then counts for the day before.")
+                     + "A day resets at 4 AM: a session started before then counts for the day before, and the daily goals close then too.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

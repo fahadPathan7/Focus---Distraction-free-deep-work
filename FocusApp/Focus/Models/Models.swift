@@ -194,7 +194,8 @@ extension FocusSession {
                         plannedMinutes: plannedMinutes, focusedSeconds: focusedSeconds,
                         completed: completed, rating: rating,
                         continuedSlips: slips.filter(\.continued).count,
-                        pauseOffsets: pauseData.flatMap { try? JSONDecoder().decode([Double].self, from: $0) } ?? [])
+                        pauseOffsets: pauseData.flatMap { try? JSONDecoder().decode([Double].self, from: $0) } ?? [],
+                        neededCount: slips.filter { $0.kindRaw.hasPrefix("needed.") }.count)
     }
 }
 

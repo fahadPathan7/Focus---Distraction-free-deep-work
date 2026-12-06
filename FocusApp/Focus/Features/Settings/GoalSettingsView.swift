@@ -13,13 +13,13 @@ struct GoalSettingsView: View {
                     GoalEditRow(habit: habit, index: index, count: list.count)
                 }
                 AddRow(label: "Add goal", placeholder: "e.g. Read 10 pages", text: $newName) {
-                    prefs.habitBook.add(newName, on: .now)
+                    prefs.habitBook.add(newName, on: StudyDay.today)
                     newName = ""
                 }
             } header: {
                 Text("Daily goals")
             } footer: {
-                Text("The same list every day. A day's goals close at midnight; changes here apply from today and never alter earlier days. Goals are separate from your focus time and score.")
+                Text("The same list every day. A day's goals close at 4 AM; changes here apply from today and never alter earlier days. Goals are separate from your focus time and score.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -67,7 +67,7 @@ private struct GoalEditRow: View {
                 .textFieldStyle(.plain)
                 .focused($nameFocused)
                 .onChange(of: name) { _, new in
-                    if new != habit.latestName { prefs.habitBook.rename(habit.id, to: new, on: .now) }
+                    if new != habit.latestName { prefs.habitBook.rename(habit.id, to: new, on: StudyDay.today) }
                 }
                 .onChange(of: nameFocused) { _, focused in
                     if !focused { name = prefs.habitBook.current.first { $0.id == habit.id }?.latestName ?? name }
@@ -80,7 +80,7 @@ private struct GoalEditRow: View {
             }
 
             Button {
-                prefs.habitBook.remove(habit.id, on: .now)
+                prefs.habitBook.remove(habit.id, on: StudyDay.today)
             } label: {
                 Image(systemName: "minus.circle.fill")
             }

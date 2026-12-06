@@ -1,6 +1,39 @@
 import Charts
 import SwiftUI
 
+// MARK: - Target status
+
+/// How a day stands against its target. A day still in progress is neither met nor missed yet.
+enum TargetStatus {
+    case met, missed, inProgress, rest
+
+    var color: Color {
+        switch self {
+        case .met: Color.targetMet
+        case .missed: Color.targetMissed
+        case .inProgress: Color.focusTint
+        case .rest: Color.gray
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .met: "Target met"
+        case .missed: "Target not met"
+        case .inProgress: "In progress"
+        case .rest: "Rest day"
+        }
+    }
+}
+
+extension DayStats {
+    var targetStatus: TargetStatus {
+        if isRest { return .rest }
+        if goalMet { return .met }
+        return day >= StudyDay.today ? .inProgress : .missed
+    }
+}
+
 // MARK: - Daily bars (coloured by target)
 
 struct DailyBarsChart: View {
@@ -17,7 +50,7 @@ struct DailyBarsChart: View {
             ForEach(series.filter { $0.focusSeconds > 0 }) { day in
                 BarMark(x: .value("Day", day.day, unit: .day),
                         y: .value("Hours", day.focusSeconds / 3600))
-                    .foregroundStyle(day.goalMet ? Color.targetMet : Color.targetMissed)
+                    .foregroundStyle(day.targetStatus.color)
                     .cornerRadius(3)
                     .opacity(selectedDay == nil || selectedDay == day.day ? 1 : 0.45)
             }
@@ -57,7 +90,11 @@ struct DailyBarsChart: View {
         .frame(height: 240)
         .accessibilityLabel("Focus hours per day, coloured by whether the target was met")
         .padding(.bottom, 22)
-        .overlay(alignment: .bottomLeading) { TargetLegend(showsLine: true) }
+        .overlay(alignment: .bottomLeading) {
+            TargetLegend(showsLine: true,
+                         showsRest: series.contains { $0.isRest && $0.focusSeconds > 0 },
+                         showsOpen: series.contains { $0.targetStatus == .inProgress && $0.focusSeconds > 0 })
+        }
     }
 
     private var selectedDay: Date? {
@@ -85,11 +122,15 @@ struct DailyBarsChart: View {
 
 struct TargetLegend: View {
     var showsLine = false
+    var showsRest = false
+    var showsOpen = false
 
     var body: some View {
         HStack(spacing: Spacing.m) {
             item(Color.targetMet, "Target met")
             item(Color.targetMissed, "Not met")
+            if showsOpen { item(Color.focusTint, "In progress") }
+            if showsRest { item(Color.gray, "Rest day") }
             if showsLine {
                 HStack(spacing: 4) {
                     Rectangle().fill(Color.primary.opacity(0.55)).frame(width: 12, height: 2)
@@ -132,9 +173,9 @@ struct DayTooltip: View {
             if stats.sessionCount > 0 {
                 line("Score", "\(stats.score)")
                 line("Avg rating", Fmt.rating(stats.averageRating))
-                Text(stats.goalMet ? "Target met" : "Target not met")
+                Text(stats.targetStatus.label)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(stats.goalMet ? Color.targetMet : Color.targetMissed)
+                    .foregroundStyle(stats.targetStatus.color)
             }
             ForEach(stats.bySubject.sorted { $0.value > $1.value }, id: \.key) { id, seconds in
                 let legend = store.legend(for: id)
@@ -245,6 +286,7 @@ struct HeatmapView: View {
     var year: DateInterval
     var days: [Date: DayStats]
     var targetSeconds: (Date) -> Double
+    var isRest: (Date) -> Bool = { _ in false }
     var calendar = Calendar.current
 
     @State private var width: CGFloat = 700
@@ -312,7 +354,8 @@ struct HeatmapView: View {
             let isToday = calendar.isDate(date, inSameDayAs: StudyDay.today)
             let isFuture = date > StudyDay.today
             shape
-                .fill(fill(for: stats?.focusSeconds ?? 0, met: stats?.goalMet ?? false, future: isFuture))
+                .fill(fill(for: stats?.focusSeconds ?? 0, status: stats?.targetStatus ?? .missed,
+                           rest: isRest(date), future: isFuture))
                 .overlay(shape.strokeBorder(isToday ? Color.primary.opacity(0.8) : .clear, lineWidth: 1.5))
                 .frame(width: size, height: size)
                 .onHover { inside in
@@ -326,8 +369,9 @@ struct HeatmapView: View {
         }
     }
 
-    private func fill(for seconds: Double, met: Bool, future: Bool) -> Color {
+    private func fill(for seconds: Double, status: TargetStatus, rest: Bool, future: Bool) -> Color {
         if future { return Color.primary.opacity(0.03) }
+        if rest { return Color.gray.opacity(seconds > 0 ? 0.55 : 0.3) }
         guard seconds > 0 else { return Color.primary.opacity(0.07) }
         let opacity: Double = switch seconds / 3600 {
         case ..<1: 0.4
@@ -335,7 +379,7 @@ struct HeatmapView: View {
         case ..<3: 0.8
         default: 1
         }
-        return (met ? Color.targetMet : Color.targetMissed).opacity(opacity)
+        return status.color.opacity(opacity)
     }
 
     private func weekdayLabels(cell: CGFloat) -> some View {
@@ -374,8 +418,20 @@ struct HeatmapView: View {
     private func legend(cell: CGFloat) -> some View {
         HStack {
             Spacer()
-            TargetLegend()
+            TargetLegend(showsRest: hasRestDay,
+                         showsOpen: days[StudyDay.today].map { $0.targetStatus == .inProgress && $0.focusSeconds > 0 } ?? false)
         }
+    }
+
+    /// Only worth a legend entry when the year has one.
+    private var hasRestDay: Bool {
+        var day = year.start
+        while day < year.end {
+            if isRest(day) { return true }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return false
     }
 
     private var hoverText: String {
@@ -386,8 +442,9 @@ struct HeatmapView: View {
     private func description(for date: Date) -> String {
         let label = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         let target = "target \(Fmt.duration(targetSeconds(date)))"
-        guard let stats = days[date], stats.focusSeconds > 0 else { return "\(label) · \(target) · no focus" }
-        return "\(label) · \(target) (\(stats.goalMet ? "met" : "not met")) · \(Fmt.duration(stats.focusSeconds))"
+        let rest = isRest(date) ? " · rest day" : ""
+        guard let stats = days[date], stats.focusSeconds > 0 else { return "\(label) · \(target) · no focus\(rest)" }
+        return "\(label) · \(target) (\(stats.targetStatus.label.lowercased())) · \(Fmt.duration(stats.focusSeconds))"
             + " · score \(stats.score) · rating \(Fmt.rating(stats.averageRating))"
     }
 }

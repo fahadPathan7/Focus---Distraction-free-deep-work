@@ -58,7 +58,7 @@ final class AppWatcher {
                        app.activate()
                    },
                    onPurpose: { [weak self] in
-                       self?.engine.allowTarget(bundleID)
+                       self?.engine.allowTarget(bundleID, kind: .app)
                        app.activate()
                    })
     }

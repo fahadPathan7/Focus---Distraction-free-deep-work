@@ -5,6 +5,7 @@ import SwiftUI
 struct TodayStatsView: View {
     @Environment(StatsModel.self) private var model
     @Environment(HistoryStore.self) private var store
+    @Environment(Preferences.self) private var prefs
 
     var body: some View {
         let interval = model.interval
@@ -33,12 +34,19 @@ struct TodayStatsView: View {
                 }
                 .frame(width: 150, height: 150)
 
-                TargetFlag(met: met, isStillOpen: model.isAtToday)
+                TargetFlag(met: met, isStillOpen: model.isAtToday, isRest: model.calculator.isRest(interval.start))
                 if model.isAtToday {
                     HStack(spacing: Spacing.s) {
                         Text("Today's target").font(.caption).foregroundStyle(.secondary)
                         TodayTargetStepper()
                     }
+                    Toggle("Rest day", isOn: Binding(get: { prefs.isRestToday }, set: { prefs.setRestToday($0) }))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .handCursor()
+                        .help("Skip today: it won't count for targets, averages or streaks")
                 }
               }
 
@@ -85,11 +93,13 @@ struct TodayStatsView: View {
 private struct TargetFlag: View {
     var met: Bool
     var isStillOpen: Bool
+    var isRest = false
 
     var body: some View {
-        let tint = met ? Color.targetMet : Color.targetMissed
-        Label(met ? "Target met" : isStillOpen ? "Target not met yet" : "Target not met",
-              systemImage: met ? "checkmark.circle.fill" : "circle.dashed")
+        // Until the day is over it isn't a miss, so it stays neutral.
+        let tint = isRest ? Color.gray : met ? Color.targetMet : isStillOpen ? Color.secondary : Color.targetMissed
+        Label(isRest ? "Rest day" : met ? "Target met" : isStillOpen ? "Target not met yet" : "Target not met",
+              systemImage: isRest ? "moon.zzz.fill" : met ? "checkmark.circle.fill" : "circle.dashed")
             .font(.callout.weight(.medium))
             .foregroundStyle(tint)
             .padding(.horizontal, Spacing.m)
@@ -112,6 +122,15 @@ private struct SessionRow: View {
                 .frame(width: 150, alignment: .leading)
             SubjectDot(color: legend.color)
             Text(legend.name).lineLimit(1)
+            if session.neededCount > 0 {
+                Text("\(session.neededCount) needed for study")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+                    .help("Apps or sites you chose \"I need this\" for. Not slips.")
+            }
             Spacer()
             if !session.completed {
                 Text("Stopped early").font(.caption).foregroundStyle(.secondary)
@@ -231,7 +250,8 @@ struct YearStatsView: View {
                 SectionHeader(title: "Every day of \(model.anchor.formatted(.dateTime.year()))",
                               subtitle: "Colour shows the target, darker means more focus time")
                 HeatmapView(year: interval, days: model.days,
-                            targetSeconds: { model.calculator.goalSeconds(on: $0) })
+                            targetSeconds: { model.calculator.goalSeconds(on: $0) },
+                            isRest: { model.calculator.isRest($0) })
             }
             .card()
 

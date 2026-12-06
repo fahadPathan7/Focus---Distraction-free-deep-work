@@ -53,8 +53,8 @@ final class StatsModel {
 
     let calendar = Calendar.current
 
-    /// "Today" for the shown section: goals close at midnight, everything else at 4 AM.
-    var currentDay: Date { section == .goals ? calendar.startOfDay(for: .now) : StudyDay.today }
+    /// "Today" is the current study day (it starts at 4 AM) for every section, goals included.
+    var currentDay: Date { StudyDay.today }
 
     var calculator: StatsCalculator {
         StatsCalculator(calendar: calendar, goalSeconds: goalSeconds, goalHistory: goalHistory)

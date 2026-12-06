@@ -7,7 +7,7 @@ struct GoalChecklist: View {
 
     var body: some View {
         let list = prefs.habitBook.habits(on: day)
-        let isOpen = Calendar.current.isDateInToday(day)
+        let isOpen = Calendar.current.isDate(day, inSameDayAs: StudyDay.today)
         VStack(alignment: .leading, spacing: 2) {
             ForEach(list) { habit in
                 GoalRow(name: prefs.habitBook.name(of: habit, on: day),
@@ -90,12 +90,14 @@ struct DailyGoalsSection: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let progress = prefs.habitBook.progress(on: context.date)
+            // Goals close at 4 AM, like the study day.
+            let today = StudyDay.of(context.date)
+            let progress = prefs.habitBook.progress(on: today)
             if progress.total > 0 {
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     header(done: progress.done, total: progress.total)
                     if prefs.goalsExpanded {
-                        GoalChecklist(day: context.date)
+                        GoalChecklist(day: today)
                     }
                 }
                 .padding(.horizontal, Spacing.l)

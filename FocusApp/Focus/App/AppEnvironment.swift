@@ -37,8 +37,12 @@ final class AppEnvironment {
     private var appWatcher: AppWatcher?
     private var wakeObserver: NSObjectProtocol?
     private var dayObserver: NSObjectProtocol?
+    private var rolloverItem: DispatchWorkItem?
 
     convenience init() throws {
+        let support = Persistence.supportDirectory
+        AutoBackup.runIfDue(store: support.appending(path: "Focus.store"),
+                            backups: support.appending(path: "Backups", directoryHint: .isDirectory))
         try self.init(container: Persistence.makeContainer(), prefs: Preferences(),
                       stateStore: DefaultsEngineStateStore())
     }
@@ -63,6 +67,7 @@ final class AppEnvironment {
 
         let windows = WindowCoordinator(environment: self)
         self.windows = windows
+        ExtensionInstaller.refreshIfInstalled()
         router.openStats = { [weak self] in self?.popover?.close(); windows.showStats() }
         router.openSettings = { [weak self] tab in self?.popover?.close(); windows.showSettings(tab: tab) }
         router.closePopover = { [weak self] in self?.popover?.close() }
@@ -191,14 +196,28 @@ final class AppEnvironment {
 
     private func updateGoalReminders() {
         let now = Date.now
+        let day = StudyDay.of(now)
         let book = prefs.habitBook
-        let list = book.habits(on: now)
-        let left = list.filter { !book.isDone($0, on: now) }.map { book.name(of: $0, on: now) }
+        let list = book.habits(on: day)
+        let left = list.filter { !book.isDone($0, on: day) }.map { book.name(of: $0, on: day) }
         let minutes = prefs.goalReminderMinutes
         let dates = prefs.goalReminderOn && !book.current.isEmpty
             ? HabitBook.reminderDates(now: now, minutesAfterMidnight: minutes, todayComplete: left.isEmpty)
             : []
         notifier.scheduleGoalReminders(at: dates, todayLeft: left)
+        scheduleDayRollover()
+    }
+
+    /// The study day changes at 4 AM, which no notification announces, so look again then.
+    private func scheduleDayRollover() {
+        rolloverItem?.cancel()
+        guard let next = Calendar.current.nextDate(after: .now, matching: DateComponents(hour: StudyDay.resetHour),
+                                                   matchingPolicy: .nextTime) else { return }
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.updateGoalReminders() }
+        }
+        rolloverItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + next.timeIntervalSinceNow + 1, execute: item)
     }
 
     // MARK: - Popover
@@ -277,13 +296,19 @@ final class AppEnvironment {
     private func askAboutRecovery(_ info: RecoveryInfo) {
         let alert = NSAlert()
         alert.messageText = "You had a session in progress"
-        alert.informativeText = "\(store.subjectName(info.subjectID)), \(Fmt.duration(info.focusedSeconds)) of "
-            + "\(Fmt.duration(info.plannedSeconds)) done. Resume it, or save it as incomplete?"
-        alert.addButton(withTitle: "Resume")
-        alert.addButton(withTitle: "Save as Incomplete")
+        // After a long gap (an overnight shutdown, say) the session is long over, so saving is the safe default.
+        let gap = Date.now.timeIntervalSince(info.savedAt)
+        let isStale = gap > 30 * 60
+        var text = "\(store.subjectName(info.subjectID)), \(Fmt.duration(info.focusedSeconds)) of "
+            + "\(Fmt.duration(info.plannedSeconds)) done."
+        if isStale { text += " Focus was closed for \(Fmt.duration(gap))." }
+        alert.informativeText = text + " Resume it, or save it as incomplete?"
+        alert.addButton(withTitle: isStale ? "Save as Incomplete" : "Resume") // First button: Return.
+        alert.addButton(withTitle: isStale ? "Resume" : "Save as Incomplete")
         NSApp.activate()
         let response = alert.runModal()
-        engine.resolveRecovery(resume: response == .alertFirstButtonReturn)
+        let firstChosen = response == .alertFirstButtonReturn
+        engine.resolveRecovery(resume: isStale ? !firstChosen : firstChosen)
     }
 
     // MARK: - Bridge & hotkey
@@ -306,7 +331,7 @@ final class AppEnvironment {
         }
         server.slipHandler = { slip in
             if slip.purpose == true {
-                engine.allowTarget(slip.target)
+                engine.allowTarget(slip.target, kind: slip.kind)
             } else {
                 engine.recordSlip(kind: slip.kind, target: slip.target, continued: slip.continued)
             }
