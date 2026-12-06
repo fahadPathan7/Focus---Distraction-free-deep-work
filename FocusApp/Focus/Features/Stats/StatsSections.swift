@@ -36,17 +36,30 @@ struct TodayStatsView: View {
 
                 TargetFlag(met: met, isStillOpen: model.isAtToday, isRest: model.calculator.isRest(interval.start))
                 if model.isAtToday {
-                    HStack(spacing: Spacing.s) {
-                        Text("Today's target").font(.caption).foregroundStyle(.secondary)
-                        TodayTargetStepper()
+                    VStack(spacing: Spacing.s) {
+                        HStack(spacing: Spacing.s) {
+                            Text("Today's target").foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Text(Fmt.duration(prefs.targetSeconds()))
+                                .font(.callout.weight(.semibold).monospacedDigit())
+                                .contentTransition(.numericText())
+                            TodayTargetStepper()
+                        }
+                        HStack(spacing: Spacing.s) {
+                            Text("Rest day").foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Toggle("Rest day", isOn: Binding(get: { prefs.isRestToday }, set: { prefs.setRestToday($0) }))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .handCursor()
+                                .help("Skip today: it won't count for targets, averages or streaks")
+                        }
                     }
-                    Toggle("Rest day", isOn: Binding(get: { prefs.isRestToday }, set: { prefs.setRestToday($0) }))
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .handCursor()
-                        .help("Skip today: it won't count for targets, averages or streaks")
+                    .font(.caption)
+                    .padding(Spacing.m)
+                    .frame(width: 190)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 }
               }
 
@@ -191,12 +204,12 @@ struct PeriodStatsView: View {
                 GridRow {
                     StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
                              systemImage: "target", delta: nil)
-                    StatCard(title: "Score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
+                    StatCard(title: "Avg score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
                              delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: model.previousLabel) })
                 }
                 GridRow {
                     StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
-                    StatCard(title: "Slips", value: "\(summary.slips)", systemImage: "arrow.uturn.right",
+                    StatCard(title: "Total slips", value: "\(summary.slips)", systemImage: "arrow.uturn.right",
                              delta: previous.flatMap { Comparison.slips(summary.slips, $0.slips, label: model.previousLabel) })
                 }
             }
@@ -281,7 +294,7 @@ private struct HeroSummary<Rows: View>: View {
     var body: some View {
         HStack(spacing: Spacing.m) {
             VStack(spacing: Spacing.s) {
-                Label("Focus time", systemImage: "clock")
+                Label("Total focus time", systemImage: "clock")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Color.focusTint)
                 Text(Fmt.duration(summary.focusSeconds))

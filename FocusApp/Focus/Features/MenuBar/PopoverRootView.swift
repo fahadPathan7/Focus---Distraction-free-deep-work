@@ -91,17 +91,23 @@ struct TodaySummaryRow: View {
                     .frame(width: 30, height: 30)
                     .shadow(color: Color.focusTint.opacity(glow ? 0.7 : 0), radius: glow ? 8 : 0)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(reached ? "Daily target met"
-                         : prefs.goalHistory.isRest(day) ? "Today · rest day"
-                         : prefs.goalHistory.isOverridden(day) ? "Today · target changed" : "Today")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("\(Fmt.duration(focus)) of \(Fmt.duration(goal))")
-                        .font(.callout.weight(.medium).monospacedDigit())
-                        .contentTransition(.numericText())
+                    HStack(spacing: Spacing.s) {
+                        Text(reached ? "Daily target met"
+                             : prefs.goalHistory.isRest(day) ? "Today · rest day"
+                             : prefs.goalHistory.isOverridden(day) ? "Today · target changed" : "Today")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        StreakBadge(days: streak(at: context.date).current)
+                    }
+                    // What you did stands out; the target is lighter and says what it is.
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                        Text(Fmt.duration(focus)).font(.callout.weight(.semibold))
+                        Text("of \(Fmt.duration(goal)) target").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
                 }
                 Spacer()
-                StreakBadge(days: streak(at: context.date).current)
                 TodayTargetStepper()
             }
             .accessibilityElement(children: .contain)
@@ -132,10 +138,14 @@ struct StreakBadge: View {
 
     var body: some View {
         if days > 0 {
-            Label("\(days) day\(days == 1 ? "" : "s")", systemImage: "flame.fill")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+            Label("\(days)-day streak", systemImage: "flame.fill")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(Color.orange)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.orange.opacity(0.14), in: Capsule())
                 .symbolRenderingMode(.hierarchical)
+                .fixedSize()
                 .help("Streak: \(days) day\(days == 1 ? "" : "s") in a row meeting your goal")
                 .accessibilityLabel("Streak, \(days) days")
         }
