@@ -42,10 +42,12 @@ final class HotKeyCenter {
         }, 1, &eventType, nil, &handlerRef)
     }
 
-    /// Converts an AppKit key event into a combo. Requires ⌘, ⌥ or ⌃.
+    /// Converts an AppKit key event into a combo. It needs at least two of ⌘, ⌥ and ⌃: a hotkey takes its
+    /// keys over in every app, so a single modifier (⌘Q, ⌥F, ⌃C) would break typing and other apps' shortcuts.
     static func combo(from event: NSEvent) -> HotKeyCombo? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard !flags.intersection([.command, .option, .control]).isEmpty else { return nil }
+        let primaryCount = [NSEvent.ModifierFlags.control, .option, .command].filter { flags.contains($0) }.count
+        guard primaryCount >= 2 else { return nil }
         var carbon: UInt32 = 0
         var symbols = ""
         if flags.contains(.control) { carbon |= UInt32(controlKey); symbols += "⌃" }
@@ -87,16 +89,24 @@ final class LaunchAtLogin {
 enum ExtensionInstaller {
     /// A stable folder outside the app bundle, so Edge keeps finding it after app updates.
     static var installedURL: URL { Persistence.supportDirectory.appending(path: "Edge Extension") }
+    /// The file `writeToken` fills in. It is empty in the bundled copy.
+    static let tokenFile = "token.js"
 
     /// Keeps the copy Edge loads in step with the app. Does nothing until the extension has been set up once.
-    static func refreshIfInstalled() {
+    static func refreshIfInstalled(token: String) {
         guard let source = Bundle.main.url(forResource: "extension", withExtension: nil),
               FileManager.default.fileExists(atPath: installedURL.path) else { return }
-        guard !sameContents(source, installedURL) else { return }
         let fm = FileManager.default
         do {
-            try fm.removeItem(at: installedURL)
-            try fm.copyItem(at: source, to: installedURL)
+            if !sameContents(source, installedURL) {
+                try fm.removeItem(at: installedURL)
+                try fm.copyItem(at: source, to: installedURL)
+            }
+            let expected = try tokenScript(for: token)
+            let tokenURL = installedURL.appending(path: tokenFile)
+            if (try? String(contentsOf: tokenURL, encoding: .utf8)) != expected {
+                try expected.write(to: tokenURL, atomically: true, encoding: .utf8)
+            }
         } catch {
             Log.app.error("Extension refresh failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -108,20 +118,34 @@ enum ExtensionInstaller {
             var result: [String: Data] = [:]
             for case let url as URL in fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) ?? NSEnumerator() {
                 guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-                result[String(url.path.dropFirst(root.path.count))] = try? Data(contentsOf: url)
+                let path = String(url.path.dropFirst(root.path.count))
+                // The installed copy's token is its own; the bundled one is empty by design.
+                guard path != "/" + tokenFile else { continue }
+                result[path] = try? Data(contentsOf: url)
             }
             return result
         }
         return files(a) == files(b)
     }
 
+    /// Fills in the installed copy's token. Only that copy ever holds it, never the app bundle.
+    static func writeToken(_ token: String, to folder: URL = installedURL) throws {
+        try tokenScript(for: token).write(to: folder.appending(path: tokenFile), atomically: true, encoding: .utf8)
+    }
+
+    private static func tokenScript(for token: String) throws -> String {
+        let literal = String(data: try JSONEncoder().encode(token), encoding: .utf8) ?? "\"\""
+        return "globalThis.FocusToken = \(literal);\n"
+    }
+
     /// Copies the bundled extension to Application Support and shows it in Finder.
-    static func revealInFinder() {
+    static func revealInFinder(token: String) {
         guard let source = Bundle.main.url(forResource: "extension", withExtension: nil) else { return }
         let fm = FileManager.default
         do {
             if fm.fileExists(atPath: installedURL.path) { try fm.removeItem(at: installedURL) }
             try fm.copyItem(at: source, to: installedURL)
+            try writeToken(token)
             // The folder is inside the hidden Library folder; the path lets Edge's file picker jump there.
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(installedURL.path, forType: .string)

@@ -138,15 +138,16 @@ private struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: Spacing.s) {
                 Image(systemName: section.systemImage)
-                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                    .foregroundStyle(Color.focusTint)
                     .frame(width: 20)
                 Text(section.title)
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                    .fontWeight(isSelected ? .semibold : .regular)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Spacing.s)
             .frame(maxWidth: .infinity, minHeight: 30)
-            .background(isSelected ? Color.accentColor : Color.primary.opacity(hovered ? 0.07 : 0),
+            // A tint rather than white on the accent, so it reads with any accent colour the system uses.
+            .background(isSelected ? Color.focusTint.opacity(0.18) : Color.primary.opacity(hovered ? 0.07 : 0),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }

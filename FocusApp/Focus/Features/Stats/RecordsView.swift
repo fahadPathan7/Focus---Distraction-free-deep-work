@@ -79,7 +79,7 @@ struct RecordsView: View {
                        detail: "Days at 100%")
             RecordCard(title: "Perfect weeks", systemImage: "calendar.badge.checkmark",
                        value: "\(weeks)",
-                       detail: "Full weeks with every day at 100%")
+                       detail: "Finished weeks with every goal ticked")
             RecordCard(title: "Longest perfect streak", systemImage: "star.fill",
                        value: days(streak.best),
                        detail: "Days in a row at 100%")

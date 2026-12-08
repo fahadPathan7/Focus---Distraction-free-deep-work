@@ -20,7 +20,7 @@ Two pieces that work together:
 They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (localhost only, never exposed to the network).
 
 ### Tech choices
-- **SwiftUI `MenuBarExtra` (window style)** for the menu bar popover; `Window` and `Settings` scenes for Stats and Settings.
+- **AppKit `NSStatusItem` + `NSPopover`** for the menu bar item and popover; **`NSWindow` / `NSPanel`** hosting SwiftUI views for Stats, Settings, onboarding and floating panels (so the app stays out of the Dock except while a window is open).
 - **Observation (`@Observable`)** for state; one `SessionEngine` is the single source of truth.
 - **SwiftData** with a versioned schema (`VersionedSchema` + migration plan from day one).
 - **Swift Charts** for charts; the heatmap is a custom SwiftUI grid.
@@ -53,7 +53,7 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 - Also asked after a session stopped early, once the 5-second undo window has passed.
 
 ### Distractions: soft warning (no hard blocking)
-- **Distracting Mac apps** (user-editable list, e.g. WhatsApp, Discord, Messages, Telegram): when one comes to the front during a focus session, a calm floating panel appears: *"You're in a focus session · 32 min left"* with **Go back** (default), **I need this** and **Continue anyway**. Continue records a **slip**. **I need this** is for when you have a real reason (a PDF you need, say): it lets you through and is **not** a slip. Today's session list notes it ("1 needed for study"). Go back returns to the previous app.
+- **Distracting Mac apps** (user-editable list, e.g. WhatsApp, Discord, Messages, Telegram): when one comes to the front during a focus session (or is already in front when a session starts or resumes), a calm floating panel appears: *"You're in a focus session · 32 min left"* with **Go back** (default), **I need this** and **Continue anyway**. Continue records a **slip**. **I need this** is for when you have a real reason (a PDF you need, say): it lets you through and is **not** a slip. Today's session list notes it ("1 needed for study"). Go back returns to the previous app.
 - **Distracting websites** (user-editable list, e.g. facebook.com, instagram.com, x.com, reddit.com): the Edge extension shows the same panel on the page. Continue records a slip; I need this doesn't. **Go back** switches to the tab you were on before (never to an earlier page in the same tab, which could be one more warning, hundreds of times); with no such tab it opens a new one and leaves the site's tab as it was. Matches the domain and all its subdomains.
 - After you choose **Continue anyway** or **I need this** for an app or site, it won't warn again that session, so you are never nagged in a loop. (If you chose Go back, it reminds you again next time.)
 - Outside focus sessions nothing is warned or recorded.
@@ -95,14 +95,18 @@ Only during a focus session:
 
 ### Daily goals
 - A checklist of things to do every day, separate from the focus score. Starts with: slept before 1 AM last night, woke up before 8 AM, exercise 10 minutes, pray at least once, meditate 10 minutes, study at least 1h. **You tick every goal yourself**; goals never read focus time. Ticking takes one click; unticking takes two (the row asks "Click again to untick" for 3 seconds).
-- Tick them in the menu bar popover (shown when no session is running; the list folds away and stays folded or open until you change it).
+- Tick them in the menu bar popover (shown when no session is running; the list folds away and stays folded or open until you change it). More than six goals: the list scrolls, and the footer stays in reach.
 - Sleep is ticked the morning after and counts for the day you tick it.
 - A day's goals **close at 4 AM**, like the study day: past days are final and read-only. Adding, renaming or removing a goal applies from today only.
-- Settings → Goals: add, rename, reorder and remove. Adding or removing never changes earlier days.
+- **Goals by weekday:** each goal has seven day chips in Settings → Goals, in the system's week order. A goal applies only on its ticked days; new goals start with every day on, and one always stays on. Changing the days applies from today, and earlier days keep their own.
+- **A goal for today only:** the `+` in the popover's Daily goals header opens a field ("A goal for today only"; Return or the + adds, Esc or the ✕ closes without adding). It counts for today alone and sits after the standing goals under **ONLY THIS DAY**, in the popover and in Stats → Goals, each with an **×** in its row that takes it off again the same day; afterwards it stays on that day's record. Settings → Goals lists today's with remove buttons too.
+- A day's percentage is done ÷ goals that applied that day. A day with no goals is left out of averages, perfect weeks and streaks, and gets no reminder.
+- **Streak:** the Daily goals header shows a badge for the days in a row with every goal ticked. Today doesn't break it until it's over; rest days and days without goals are skipped. When the last goal is ticked the header says **All done**, with the same one-time glow the target ring gets.
+- Settings → Goals: add, rename, pick the days, reorder and remove. Adding or removing never changes earlier days.
 - **Goals are measured only in percentages** (the number of goals can differ between days). A week, month or year is the average of its days' percentages. No per-goal statistics, so renaming a goal never mixes two meanings.
-- Stats → Goals: today, this week, the month's average with its number of perfect (100%) days, the year's average, and a month calendar (click a day to see it; green = 100%, orange = more than half, red = half or fewer on a closed day, grey = today below that, or untracked).
+- Stats → Goals: today, this week, the month's average with its number of perfect (100%) days, the year's average, and a month calendar (click a day to see it; green = 100%, orange = more than half, red = half or fewer on a closed day, grey = today below that or untracked; "–" on a day with no goals). With no goals at all it shows a short note and a button to Settings → Goals.
 - One evening reminder (default 10 PM, can be changed or turned off), only if something is unticked.
-- Stored in the app's settings (UserDefaults); "Reset all data" clears the ticks.
+- Stored in the app's settings (UserDefaults); "Reset all data" clears the ticks. The weekly backup keeps a copy (§5, Automatic backups) and Settings → Data exports them as CSV.
 
 ### Stats window
 - A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
@@ -114,11 +118,12 @@ Only during a focus session:
 - **Focus per month (Year tab):** hovering a month shows per-day averages (focus time, score, rating: sum of the days ÷ number of days, from first use up to today, days off counting as zero) and targets met.
 - **Time per topic:** a bar chart on Today, Week, Month and Year (each topic's time, with the total) and, for all time, on Records → Focus. There is no separate Topics page.
 - **Yearly heatmap:** GitHub-style grid, coloured by target; darker = more focus time.
-- **Records and reports:** two tabs, **Focus** and **Goals**, each with its own cards and two tables: "this week vs last week" and "this month vs last month". Focus: best day, best week, longest and current target streak. Daily goals: perfect days, perfect weeks (all seven days at 100%), longest and current streak of 100% days. The tables cover focus (time, targets, score, sessions, slips, top topic, plus a daily average in the month table) and goals (average percentage, perfect days).
+- **Records and reports:** two tabs, **Focus** and **Goals**, each with its own cards and two tables: "this week vs last week" and "this month vs last month". Focus: best day, best week, longest and current target streak. Daily goals: perfect days, perfect weeks (every day that had goals at 100%), longest and current streak of 100% days. The tables cover focus (time, targets, score, sessions, slips, top topic, plus a daily average in the month table) and goals (average percentage, perfect days).
 
 ### Data
 - Local only (SwiftData store in Application Support). No account, no cloud.
-- Settings: topics, distracting apps, distracting websites, break length, daily goal, default session length, sounds, launch at login, global shortcut.
+- Settings: topics, distracting apps, distracting websites, focus and break length boxes, per-weekday targets, daily goals, sounds, launch at login, global shortcut.
+- Exports (Settings → Data): **Export Sessions CSV…** and **Export Goals CSV…**, one row per day with goals (date, done, total, percent, the goals ticked, the ones missed).
 
 ---
 
@@ -172,12 +177,14 @@ Simple and calm: a soft rounded ring (partly filled) on a gradient using the acc
 
 The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 
-### 4.2 Popover (≈ 320 pt wide, glass)
+### 4.2 Popover (320 pt wide, glass)
 **Idle**
 - Topic chips (color dot + name); a `+` chip adds a topic inline.
-- Length: segmented control `25 · 35 · 45 · Custom`.
+- Length buttons (the five editable focus boxes + **Custom**, 15–90 min) and Break buttons (the five break boxes + **None**).
 - A large, prominent **Start Focus** button (Return key).
-- Today row: small goal ring + "2h 10m of 3h" + streak ("🔥 6 days" shown as an SF Symbol flame, subtle).
+- Today row: small target ring + "2h 10m of 3h target" + streak badge + today-only target stepper.
+- Daily goals header: "DAILY GOALS" with a chevron (folds the list), the goals streak badge, the percentage or "All done", and a `+` that adds a goal for today only. While that field is open the `+` steps aside for two icon buttons: ✕ to cancel, + to add.
+- Foldable Daily goals checklist (shown when no session is running): standing goals first, then **ONLY THIS DAY**, each with an × to remove it.
 - Footer: Stats · Settings · Quit (icons with tooltips).
 
 **Focusing**
@@ -204,27 +211,28 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 - Buttons: **Go back** (default, Return) on top; **I need this** and **Continue anyway** below it.
 - It fades in, and auto-dismisses if the user switches back on their own.
 
-### 4.5 Stats window (≈ 960 × 680, resizable, min 760 × 560)
+### 4.5 Stats window (fixed 980 × 700; longer pages scroll)
 - **Sidebar** (`NavigationSplitView`): Today · Week · Month · Year | Goals | Records (lines separate the three groups).
 - **Toolbar:** period title ("Dec 1 – 7, 2026") with ‹ › arrows and a "Today" button.
-- **Stat cards row:** Focus time · Score · Avg rating · Slips, each with a small delta vs the previous period ("▲ 12%" in green, "▼ 5%" in secondary; never red).
+- **Summary cards:** see §2 for each section's layout; deltas vs the previous period show "▲ 12%" in green or "▼ 5%" in secondary (never red).
 - **Charts (Swift Charts):**
   - Focus hours per day, colored by target (green met, red not met, blue while the day is still in progress, grey for a rest day), with rounded bar tops.
   - Each day's target as a short line.
-  - Hover shows a tooltip (date, hours, score, topics).
-- **Year heatmap:** 53 columns × 7 rows of rounded squares, 5 intensity steps of the accent color, month labels on top, weekday labels on the side, today outlined. Hover tooltip: "Tue, Dec 1 · 3h 20m · score 82".
-- **Records:** cards for best day, best week, and longest streak, plus the weekly and monthly reports.
+  - Hover shows a tooltip (date, target, focus time, score, rating, topics).
+- **Year heatmap:** 53 columns × 7 rows of rounded squares, coloured by target status (green met, red not met, blue in progress, grey rest) in 4 intensity steps by focus hours, month labels on top, weekday labels on the side, today outlined. Hover details appear above the grid and in cell tooltips.
+- **Records:** cards for best day, best week, and longest/current streak (Focus and Goals tabs), plus the weekly and monthly reports.
 - **Empty states:** a friendly SF Symbol + one line ("No sessions yet this week. Your first one starts from the menu bar.").
 - Charts must look good with 1 day of data and with 5 years of data.
 
-### 4.6 Settings (standard `Settings` scene, toolbar tabs)
-- **General:** daily goal (stepper, 0.5 h steps), break length, default session length, sounds toggle, launch at login, global shortcut (default ⌥⌘F to open the popover).
+### 4.6 Settings (toolbar tabs, animated per-tab height)
+- **General:** per-weekday daily targets (30 min – 12 h, 30-min steps), five editable focus lengths and five break lengths (5-min steps), sounds toggle, launch at login, global shortcut (default ⌥⌘F; requires at least two of ⌘, ⌥ and ⌃).
+- **Goals:** add, rename, reorder and remove daily goals; seven weekday chips per goal pick the days it applies on. Goals added from the menu for today are listed under **Only this day**, with their own remove buttons. Plus evening reminder time and toggle.
 - **Topics:** reorderable list, color picker (the 8 curated colors), rename, archive (archived topics keep their history).
 - **Distractions:**
   - Apps list with real app icons; "Add app…" lists running and installed apps.
-  - Websites list (domain text field with validation).
-  - Extension connection status ("Edge extension: connected ✓").
-- **Data:** "Export CSV" (later phase) and "Reset all data" (needs typing RESET to confirm).
+  - Websites list (domain text field with validation) and "Restore Default Sites".
+  - Extension connection status ("Edge extension: Connected") and "Show Extension Folder".
+- **Data:** session count, "Show in Finder", "Export Sessions CSV…", "Export Goals CSV…", weekly backups status and folder link, and "Reset All Data…" (needs typing RESET to confirm).
 
 ### 4.7 First-run welcome (small window, skippable, 3 steps)
 1. "Set your daily goal": stepper, default 3 h.
@@ -243,11 +251,14 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 |---|---|---|
 | Anywhere | ⌥⌘F (configurable) | Open popover |
 | Popover, idle | Return | Start focus |
+| Popover, adding a goal for today | Return / Esc | Add / Cancel |
 | Popover, focusing | Space / ⌘. | Pause/resume / Stop |
 | Rating panel | 1–5 / Esc | Rate / Skip |
 | Break's over panel | Return / Esc | Start Focus / Not Now |
 | Warning panel | Return | Go back |
 | Stats | ⌘1…⌘6, ←/→ | Switch section, previous/next period |
+
+A floating panel (rating, break's over, warning) never takes the keyboard by itself, even though a rating panel reads 1–5: one appears while you may be typing elsewhere. Moving the pointer onto a panel, or clicking it, hands it the keyboard, and its keys work from then on.
 
 ### 4.10 Accessibility
 - Every control has a clear VoiceOver label. The timer reads as "32 minutes 14 seconds left".
@@ -272,8 +283,8 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 - **Timer accuracy:** remaining time is computed from `endsAt - now`, never by counting ticks. It stays correct through Mac sleep, app nap and CPU load.
 - **Sleep and wake:** wall-clock time keeps running while the Mac sleeps (you may be reading on paper). If the session ended during sleep, completion fires on wake.
 - **Crash, quit or shutdown recovery:** the active session is persisted on every state change, every 15 s, and when the app quits (shutting down included). On relaunch: "You had a session in progress (Math, 23 min). Resume / Save as incomplete." If Focus was closed for more than 30 minutes, **Save as incomplete** is the default and the message says how long it was closed. A stale "session complete" reminder from before is cancelled.
-- **Automatic backups:** once a week at launch the history database is copied to `Application Support/Focus/Backups/auto-<date>/`; the newest four are kept. Copies made by hand are never touched. Nothing leaves the Mac.
-- **Extension updates:** once the Edge extension has been set up, the app refreshes its copy at every launch, so after an update you only reload the extension in `edge://extensions`. Pages that were already open keep the script they loaded with, so refresh them afterwards.
+- **Automatic backups:** once a week at launch, after the history database opens cleanly, it is copied to `Application Support/Focus/Backups/auto-<date>/`, together with a `settings.json` holding the daily goals (list, days and ticks) and the targets; the newest four are kept. Copies made by hand are never touched. If the database ever fails to open, Focus offers to restore the newest weekly copy; the file it replaces is kept under `Backups/replaced-<date>/`. The copy's goals and targets are put back as well, but only where this Mac has none yet: they live outside the database, so goals that are still here are newer than any copy and stay as they are. Nothing leaves the Mac.
+- **Extension updates:** once the Edge extension has been set up, the app refreshes its copy (and per-install bridge token in `token.js`) at every launch, so after an update you only reload the extension in `edge://extensions`. Pages that were already open keep the script they loaded with, so refresh them afterwards.
 - **Dates:** correct across midnight, daylight-saving changes, time-zone changes, and the locale's first weekday.
 - **Notifications:** scheduled when a session starts (so they fire even if the app is busy) and cancelled on pause, stop or skip.
 
@@ -281,16 +292,17 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 - About 0% CPU while idle. While running, the UI updates once per second, and only while visible.
 - Memory under ~80 MB.
 - The stats window opens in under 200 ms with 5 years of data (~10,000 sessions); aggregates are computed off the main thread.
-- Every visible page polls `/status` every 5 s, whatever the site: a page opened before the app was running, or before its site was listed, has to notice a session later. The background worker answers from a 3 s cache, so the app gets at most one request per 3 s however many tabs are open. Hidden tabs don't poll.
+- Every visible page polls `/status` every 5 s, whatever the site: a page opened before the app was running, or before its site was listed, has to notice a session later. The background worker answers from a 3 s cache and shares the request in flight, so the app gets at most one request per 3 s however many tabs are open. Hidden tabs don't poll.
 
 ### Testing
 - **Unit tests (Swift Testing):**
   - SessionEngine transitions (start, pause, stop, undo, break, skip, sleep/wake, recovery).
   - Scoring formulas and edge cases.
   - Streaks (today not yet met, gaps, DST).
-  - Day and week bucketing.
-- **SwiftUI Previews** for every view in: light, dark, empty data, typical data, heavy data (5 years), and long topic names.
-- **Extension tests:** domain matching (`www.`, subdomains, look-alikes such as `notfacebook.com` must *not* match), that a page notices a session started after it loaded (even with the app closed, or its site unlisted, at load), and a YouTube selector smoke test.
+  - Day and week bucketing, backups and restore, bridge authentication and shortcuts.
+  - Daily goals: weekday schedules (applies only on its days, changes apply from today), goals for one day only, days without goals skipped by averages, streaks and reminders, the goals CSV export, and what a restored copy brings back.
+- **Visual snapshots (`--snapshots`):** debug runner renders every screen in light and dark mode with sample data (including long topic names) to PNGs without touching real data.
+- **Extension tests:** domain matching (`www.`, subdomains, look-alikes such as `notfacebook.com` must *not* match), page polling (noticing a session started after load, even with the app closed or its site unlisted), and the background worker (request deduplication, caching, token header, Go back tab switching).
 
 ### Definition of done (every phase)
 - [ ] Builds with **zero warnings**.
@@ -309,6 +321,10 @@ Then: "You're ready. Start from the menu bar ↑" with a pointer arrow to the me
 - YouTube in a session: video plays, feed/Shorts/recs/comments are hidden; after the session everything is back.
 - A distracting site in a session: the overlay appears. With Focus.app not running: nothing happens.
 - The menu bar width doesn't jump while the timer runs.
+- Tick a weekday chip off in Settings → Goals: the goal leaves today's list (if it isn't ticked) and past days don't change.
+- Add a goal for today from the popover's `+`: it appears under ONLY THIS DAY and counts today only. The ✕, Esc, or closing the menu, abandons the field; the × on its row removes it.
+- Tick the last goal: the header says "All done" and glows once.
+- Export both CSVs from Settings → Data and open them in a spreadsheet.
 
 ---
 
@@ -320,25 +336,22 @@ Topics are called "subject" in the code, the stored data and the bridge.
 Subject      id, name, colorName, sortIndex, isArchived, createdAt
 Session      id, subject → Subject, startedAt, endedAt,
              plannedMinutes, focusedSeconds (excludes pauses),
-             completed (Bool), rating (Int? 1–5), slips → [Slip]
-Slip         id, session → Session, at, kind (app | website | youtubeShorts),
-             target (bundle id or domain), continued (Bool)
-Settings     dailyGoalMinutes, breakMinutes, lastSessionMinutes, lastSubjectId,
-             distractingApps [bundleId], distractingSites [domain],
-             soundsOn, launchAtLogin, hasCompletedOnboarding
-ActiveState  (persisted engine state for crash recovery)
+             completed (Bool), rating (Int? 1–5), pauseData (JSON offsets of long pauses), slips → [Slip]
+Slip         id, session → Session, at, kindRaw (app | website | youtubeShorts; a `needed.` prefix
+             marks "I need this"), target (bundle id or domain), continued (Bool)
 ```
+Settings live in the app's UserDefaults, not the store: session lengths, per-weekday targets (with dated changes and rest days), the daily goals and their ticks (each goal with the weekdays it applies on, dated from the day that changed; or the one day it is for), distracting apps and sites, the bridge token, and the active session state for crash recovery.
 Only slips where the user chose **Continue** count toward scores. "Go back" is stored but not penalized. "I need this" is stored as a note (`kindRaw` begins `needed.`, `continued` false), never counted as a slip; the session also remembers not to warn about that app or site again.
 
 ---
 
 ## 7. Local bridge (Focus.app ↔ Edge extension)
 
-Focus.app listens on `http://127.0.0.1:47823` (localhost only; it rejects non-loopback connections).
+Focus.app listens on `http://127.0.0.1:47823` (localhost only; it rejects non-loopback `Host` headers, web page `Origin` headers, and requests without the per-install `X-Focus-Token` header written into the installed extension's `token.js`).
 
 | Method | Path | Body / Response |
 |---|---|---|
-| GET | `/status` | `{ "inSession": true, "endsAt": "ISO-8601", "subject": "Math", "distractingSites": ["facebook.com", …], "warnedTargets": ["facebook.com"] }` |
+| GET | `/status` | `{ "inSession": true, "active": true, "remainingSeconds": 1920, "subject": "Math", "distractingSites": ["facebook.com", …], "continuedTargets": ["facebook.com"] }` |
 | POST | `/slip` | `{ "kind": "website" \| "youtubeShorts", "target": "facebook.com", "continued": true }`; add `"purpose": true` (with `continued: false`) for "I need this", which records no slip |
 
 - Every visible page polls `/status` every 5 s, and again when its tab becomes visible.
@@ -357,13 +370,14 @@ Focus/
 │   └── make_sounds.py            ← synthesizes the two chimes
 ├── extension/                    ← Edge/Chrome extension (Manifest V3), bundled into the app
 │   ├── manifest.json
-│   ├── background.js             ← talks to the app on 127.0.0.1:47823
+│   ├── background.js             ← talks to the app on 127.0.0.1:47823 (with the token from token.js)
+│   ├── token.js                  ← bridge token; empty in the bundle, filled in the installed copy
 │   ├── shared/                   ← domain matching, messaging, overlay (Shadow DOM)
 │   ├── youtube.js / youtube.css  ← study mode
 │   ├── warn.js                   ← website reminders
 │   ├── popup.html / popup.js     ← toolbar status
 │   └── icons/
-├── extension-tests/              ← node tests for domain matching and page polling
+├── extension-tests/              ← node tests for domain matching, page polling and the background worker
 └── FocusApp/
     ├── project.yml               ← XcodeGen spec (generates Focus.xcodeproj)
     ├── Focus/
@@ -386,7 +400,7 @@ Focus/
 ## 9. Build status
 
 All four phases are built: core timer, stats, app distraction warnings, Edge extension.
-CSV export is included too (Settings → Data).
+CSV exports are included too (Settings → Data): sessions and daily goals.
 
 *Later, optional:* Safari extension, widgets.
 

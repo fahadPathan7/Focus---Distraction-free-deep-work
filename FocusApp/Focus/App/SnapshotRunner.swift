@@ -95,16 +95,68 @@ enum SnapshotRunner {
             },
             Job(name: "popover-goals-ticked", prepare: {
                 engine.debugSet(phase: .idle)
-                for habit in env.prefs.habitBook.current.prefix(3) { env.prefs.habitBook.toggle(habit.id, on: .now) }
+                // Ticks only what isn't ticked: prepare runs again before the dark render.
+                for habit in env.prefs.habitBook.habits(on: .now).prefix(3) where !env.prefs.habitBook.isDone(habit, on: .now) {
+                    env.prefs.habitBook.toggle(habit.id, on: .now)
+                }
             }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-goals-oneoff", prepare: {
+                engine.debugSet(phase: .idle)
+                var book = HabitBook.starter(on: .now)
+                book.addOneOff("Call the dentist", on: .now)
+                for habit in book.standing.prefix(3) { book.toggle(habit.id, on: .now) }
+                env.prefs.habitBook = book
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-goals-streak", prepare: {
+                engine.debugSet(phase: .idle)
+                // Three perfect days behind a fourth that's under way.
+                let today = StudyDay.today
+                guard let first = Calendar.current.date(byAdding: .day, value: -3, to: today) else { return }
+                var book = HabitBook.starter(on: first)
+                for offset in 1...3 {
+                    guard let day = Calendar.current.date(byAdding: .day, value: offset, to: first) else { continue }
+                    for habit in book.standing { book.toggle(habit.id, on: day, now: day) }
+                }
+                for habit in book.standing.prefix(4) { book.toggle(habit.id, on: today) }
+                env.prefs.habitBook = book
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-goals-done", prepare: {
+                engine.debugSet(phase: .idle)
+                for habit in env.prefs.habitBook.standing where !env.prefs.habitBook.isDone(habit, on: .now) {
+                    env.prefs.habitBook.toggle(habit.id, on: .now)
+                }
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-goals-long", prepare: {
+                engine.debugSet(phase: .idle)
+                var book = HabitBook.starter(on: .now)
+                for name in ["Journal", "Stretch", "Drink water", "Tidy desk"] { book.add(name, on: .now) }
+                book.addOneOff("Call the dentist", on: .now)
+                env.prefs.habitBook = book
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "popover-goals-none", prepare: {
+                engine.debugSet(phase: .idle)
+                // No goal applies today.
+                var book = HabitBook.starter(on: .now)
+                let weekday = Calendar.current.component(.weekday, from: .now)
+                for habit in book.standing { book.setWeekdays(Set(Habit.allWeekdays).subtracting([weekday]), for: habit.id, on: .now) }
+                env.prefs.habitBook = book
+            }) { AnyView(env.inject(PopoverRootView())) },
+            Job(name: "stats-goals-empty", size: CGSize(width: 1000, height: 760), prepare: {
+                env.prefs.habitBook = HabitBook()
+            }) { AnyView(env.inject(StatsView(initialSection: .goals))) },
             Job(name: "goal-colours", size: CGSize(width: 760, height: 900), prepare: {
                 let calendar = Calendar.current
                 let today = calendar.startOfDay(for: .now)
                 guard let first = calendar.date(byAdding: .day, value: -4, to: today) else { return }
                 var book = HabitBook.starter(on: first)
+                // One for weekdays only, and one for a single day: the grid shows both.
+                if let exercise = book.standing.first(where: { $0.name == "Exercise 10 minutes" }) {
+                    book.setWeekdays([2, 3, 4, 5, 6], for: exercise.id, on: first)
+                }
+                if let second = calendar.date(byAdding: .day, value: 2, to: first) { book.addOneOff("Call the dentist", on: second) }
                 for (offset, count) in [5, 4, 3, 0].enumerated() {
                     guard let day = calendar.date(byAdding: .day, value: offset, to: first) else { continue }
-                    for habit in book.current.prefix(count) { book.toggle(habit.id, on: day, now: day) }
+                    for habit in book.standing.prefix(count) { book.toggle(habit.id, on: day, now: day) }
                 }
                 env.prefs.habitBook = book
             }) { AnyView(env.inject(StatsView(initialSection: .goals))) },
@@ -141,6 +193,10 @@ enum SnapshotRunner {
         for tab in SettingsTab.allCases {
             jobs.append(Job(name: "settings-\(tab.title.lowercased())") { AnyView(env.inject(tab.view.frame(width: 560))) })
         }
+        // Last: it adds a goal for today only, which the Goals tab then lists.
+        jobs.append(Job(name: "settings-goals-oneoff", prepare: {
+            env.prefs.habitBook.addOneOff("Call the dentist", on: .now)
+        }) { AnyView(env.inject(SettingsTab.goals.view.frame(width: 560))) })
 
         // Menu bar icons, on a dark menu-bar-like strip next to a 16-pt reference square.
         let strip = NSImage(size: NSSize(width: 110, height: 24))

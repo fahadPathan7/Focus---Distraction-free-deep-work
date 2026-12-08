@@ -40,11 +40,50 @@ final class AppEnvironment {
     private var rolloverItem: DispatchWorkItem?
 
     convenience init() throws {
-        let support = Persistence.supportDirectory
-        AutoBackup.runIfDue(store: support.appending(path: "Focus.store"),
-                            backups: support.appending(path: "Backups", directoryHint: .isDirectory))
         try self.init(container: Persistence.makeContainer(), prefs: Preferences(),
                       stateStore: DefaultsEngineStateStore())
+    }
+
+    /// Opens the app's data. When the store won't open, offers to put the newest weekly copy back first.
+    /// Throws when there is still nothing to open; that message is shown before the app quits.
+    static func open() throws -> AppEnvironment {
+        let store = Persistence.storeURL
+        let backups = Persistence.backupsDirectory
+        do {
+            return try opened(store: store, backups: backups, restoredFrom: nil)
+        } catch let openingError {
+            guard let backup = StoreRestore.newest(in: backups), askToRestore(backup.date) else { throw openingError }
+            let kept = try StoreRestore.restore(backup.url, to: store, backups: backups)
+            do {
+                return try opened(store: store, backups: backups, restoredFrom: backup.url)
+            } catch {
+                // The copy is no better than what was there: put that back, so nothing is lost.
+                StoreRestore.putBack(kept, to: store)
+                throw openingError
+            }
+        }
+    }
+
+    /// Makes the weekly copy once the store is open: a damaged one must never take the place of a good copy.
+    /// After a restore the goals and targets of that copy go back first, so the copy keeps them together.
+    private static func opened(store: URL, backups: URL, restoredFrom backup: URL?) throws -> AppEnvironment {
+        let environment = try AppEnvironment()
+        if let backup { environment.prefs.restore(from: SettingsBackup.read(from: backup)) }
+        AutoBackup.runIfDue(store: store, backups: backups, settings: environment.prefs.settingsForBackup)
+        return environment
+    }
+
+    private static func askToRestore(_ date: Date) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Focus couldn't open its data"
+        alert.informativeText = "The history file couldn't be opened. Focus has a copy from \(date.formatted(.dateTime.month().day().year()))."
+            + " Restoring it puts the history back as it was then; the current file is kept, next to the copies."
+            + " Sessions added since then will be missing."
+            + " The daily goals saved with it are put back too, where none are kept on this Mac yet."
+        alert.addButton(withTitle: "Restore Backup") // First button: Return.
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     init(container: ModelContainer, prefs: Preferences, stateStore: EngineStateStoring) {
@@ -67,12 +106,12 @@ final class AppEnvironment {
 
         let windows = WindowCoordinator(environment: self)
         self.windows = windows
-        ExtensionInstaller.refreshIfInstalled()
+        ExtensionInstaller.refreshIfInstalled(token: prefs.bridgeToken)
         router.openStats = { [weak self] in self?.popover?.close(); windows.showStats() }
         router.openSettings = { [weak self] tab in self?.popover?.close(); windows.showSettings(tab: tab) }
         router.closePopover = { [weak self] in self?.popover?.close() }
         router.confirmQuit = { [weak self] in self?.askBeforeQuitting() }
-        router.revealExtension = { ExtensionInstaller.revealInFinder() }
+        router.revealExtension = { [weak self] in self?.revealExtension() }
 
         let popover = PopoverController(rootView: inject(PopoverRootView()))
         self.popover = popover
@@ -85,6 +124,7 @@ final class AppEnvironment {
             self.statusItem?.update()
             // Started another way (popover, hotkey): the prompt is no longer needed.
             if engine.focusRun != nil { breakOverPanel.dismiss() }
+            self.appWatcher?.sessionChanged()
         }
         engine.onEvent = { [weak self] event in self?.handle(event) }
 
@@ -185,7 +225,7 @@ final class AppEnvironment {
 
     // MARK: - Goal reminders
 
-    /// Reschedules whenever the goals, ticks or reminder settings change.
+    /// Reschedules whenever the goals, ticks or reminder settings change. Days without goals get no reminder.
     private func trackGoalReminders() {
         withObservationTracking {
             updateGoalReminders()
@@ -201,8 +241,9 @@ final class AppEnvironment {
         let list = book.habits(on: day)
         let left = list.filter { !book.isDone($0, on: day) }.map { book.name(of: $0, on: day) }
         let minutes = prefs.goalReminderMinutes
-        let dates = prefs.goalReminderOn && !book.current.isEmpty
-            ? HabitBook.reminderDates(now: now, minutesAfterMidnight: minutes, todayComplete: left.isEmpty)
+        let dates = prefs.goalReminderOn && !book.standing.isEmpty
+            ? HabitBook.reminderDates(now: now, minutesAfterMidnight: minutes, todayComplete: left.isEmpty,
+                                       hasGoals: { !book.habits(on: $0).isEmpty })
             : []
         notifier.scheduleGoalReminders(at: dates, todayLeft: left)
         scheduleDayRollover()
@@ -313,10 +354,16 @@ final class AppEnvironment {
 
     // MARK: - Bridge & hotkey
 
+    /// Copies the extension where Edge can load it, with the token that lets it talk to the bridge.
+    private func revealExtension() {
+        ExtensionInstaller.revealInFinder(token: prefs.bridgeToken)
+    }
+
     private func configureServer() {
         let engine = engine
         let prefs = prefs
         let store = store
+        server.expectedToken = { prefs.bridgeToken }
         server.statusProvider = {
             let now = Date()
             let run = engine.focusRun

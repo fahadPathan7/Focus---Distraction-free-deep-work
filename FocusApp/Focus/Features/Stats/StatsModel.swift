@@ -66,6 +66,8 @@ final class StatsModel {
         let computed = await Task.detached(priority: .userInitiated) {
             calculator.dayMap(snapshots)
         }.value
+        // A newer refresh may have started meanwhile; its result is the one to keep.
+        guard !Task.isCancelled else { return }
         days = computed
         self.goalSeconds = goalSeconds
         self.goalHistory = goalHistory

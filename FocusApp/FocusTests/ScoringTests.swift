@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import Focus
 
@@ -210,6 +212,127 @@ struct DomainTests {
         #expect(try #require(HTTPRequest.parse(Data(page.utf8))).isAllowed == false)
         let rebinding = "GET /status HTTP/1.1\r\nHost: evil.example:47823\r\n\r\n"
         #expect(try #require(HTTPRequest.parse(Data(rebinding.utf8))).isAllowed == false)
+    }
+
+    // MARK: Handling requests
+
+    private let token = "secret"
+    private static let offline = BridgeStatus(inSession: false, active: false, distractingSites: [], continuedTargets: [])
+
+    private func request(_ text: String) throws -> HTTPRequest { try #require(HTTPRequest.parse(Data(text.utf8))) }
+
+    @Test func bridgeAnswersTheExtensionWithItsToken() throws {
+        let status = BridgeStatus(inSession: true, active: true, remainingSeconds: 600, subject: "Math",
+                                  distractingSites: ["reddit.com"], continuedTargets: [])
+        let get = try request("GET /status HTTP/1.1\r\nHost: 127.0.0.1:47823\r\nX-Focus-Token: secret\r\n\r\n")
+        let answer = Bridge.answer(to: get, token: token, status: { status }, record: { _ in
+            Issue.record("A status read records nothing")
+        })
+        #expect(answer.status == 200 && answer.isContact)
+        #expect(try JSONDecoder().decode(BridgeStatus.self, from: answer.body) == status)
+    }
+
+    @Test func bridgeRefusesEverythingElse() throws {
+        for text in [
+            // Another extension, or a tool, without the token.
+            "GET /status HTTP/1.1\r\nHost: 127.0.0.1:47823\r\nOrigin: chrome-extension://other\r\n\r\n",
+            // A guess.
+            "GET /status HTTP/1.1\r\nHost: 127.0.0.1:47823\r\nX-Focus-Token: guessed\r\n\r\n",
+            // A web page that got hold of the token.
+            "GET /status HTTP/1.1\r\nHost: 127.0.0.1:47823\r\nOrigin: https://evil.example\r\nX-Focus-Token: secret\r\n\r\n",
+            // DNS rebinding.
+            "GET /status HTTP/1.0\r\nHost: evil.example:47823\r\nX-Focus-Token: secret\r\n\r\n",
+        ] {
+            let answer = Bridge.answer(to: try request(text), token: token, status: { Self.offline }, record: { _ in })
+            #expect(answer.status == 403 && !answer.isContact)
+        }
+        // With no token of its own, the bridge lets nobody through rather than everybody.
+        let bare = try request("GET /status HTTP/1.0\r\nHost: 127.0.0.1:47823\r\n\r\n")
+        #expect(Bridge.answer(to: bare, token: "", status: { Self.offline }, record: { _ in }).status == 403)
+    }
+
+    /// Posts `json` as the extension would, and says what came back and what was recorded.
+    private func post(_ json: String, token headerToken: String = "secret") throws -> (BridgeAnswer, [BridgeSlip]) {
+        var recorded: [BridgeSlip] = []
+        let request = try self.request("POST /slip HTTP/1.1\r\nHost: 127.0.0.1:47823\r\nX-Focus-Token: \(headerToken)"
+            + "\r\nContent-Length: \(json.utf8.count)\r\n\r\n\(json)")
+        let answer = Bridge.answer(to: request, token: token, status: { Self.offline }, record: { recorded.append($0) })
+        return (answer, recorded)
+    }
+
+    @Test func bridgeRecordsOnlyRealSlips() throws {
+        let slip = try post(#"{"kind":"website","target":"reddit.com","continued":true}"#)
+        #expect(slip.0.status == 204 && slip.0.isContact)
+        #expect(slip.1 == [BridgeSlip(kind: .website, target: "reddit.com", continued: true)])
+
+        // Apps are the Mac app's own to warn about, a long target can't be a domain, and junk isn't a slip.
+        let tooLong = String(repeating: "a", count: 250) + ".com"
+        for json in [#"{"kind":"app","target":"com.hnc.Discord","continued":true}"#,
+                     #"{"kind":"website","target":"\#(tooLong)","continued":true}"#,
+                     #"{"kind":"telegram","target":"x.com","continued":true}"#,
+                     "not json"] {
+            let answer = try post(json)
+            #expect(answer.0.status == 400 && answer.0.isContact && answer.1.isEmpty)
+        }
+        // Without the token a slip is refused outright, not recorded.
+        #expect(try post(#"{"kind":"website","target":"reddit.com","continued":true}"#, token: "wrong").1.isEmpty)
+    }
+
+    @Test func bridgeHasNoOtherPaths() throws {
+        let get = try request("GET /slips HTTP/1.1\r\nHost: 127.0.0.1:47823\r\nX-Focus-Token: secret\r\n\r\n")
+        let answer = Bridge.answer(to: get, token: token, status: { Self.offline }, record: { _ in })
+        #expect(answer.status == 404 && answer.isContact)
+    }
+
+    @Test func installedCopyGetsItsTokenAsAScript() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        try ExtensionInstaller.writeToken(#"abc"def"#, to: folder)
+
+        let text = try String(contentsOf: folder.appending(path: ExtensionInstaller.tokenFile), encoding: .utf8)
+        #expect(text == "globalThis.FocusToken = \"abc\\\"def\";\n")
+    }
+}
+
+@Suite("Shortcuts")
+struct ShortcutTests {
+    private func key(_ characters: String, code: UInt16, _ flags: NSEvent.ModifierFlags) -> NSEvent? {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                         context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                         isARepeat: false, keyCode: code)
+    }
+
+    @Test func aShortcutNeedsTwoModifiers() throws {
+        // Each of these is a key other apps rely on, and a hotkey takes it over everywhere.
+        #expect(HotKeyCenter.combo(from: try #require(key("q", code: 12, .command))) == nil)
+        #expect(HotKeyCenter.combo(from: try #require(key("f", code: 3, .option))) == nil)
+        #expect(HotKeyCenter.combo(from: try #require(key("c", code: 8, .control))) == nil)
+        #expect(HotKeyCenter.combo(from: try #require(key("f", code: 3, []))) == nil)
+    }
+
+    @Test func twoModifiersMakeAShortcut() throws {
+        #expect(HotKeyCenter.combo(from: try #require(key("f", code: 3, [.command, .option]))) == .standard)
+        let withShift = HotKeyCenter.combo(from: try #require(key("c", code: 8, [.control, .shift, .command])))
+        #expect(withShift?.display == "⌃⇧⌘C")
+    }
+}
+
+@Suite("Popover")
+struct PopoverTests {
+    /// The menu keeps its views when it closes, so a goal half added in it resets itself on this.
+    @Test func closingIsAnnounced() {
+        nonisolated final class Flag: @unchecked Sendable { var posted = false }
+        let flag = Flag()
+        let token = NotificationCenter.default.addObserver(forName: .popoverDidClose, object: nil, queue: nil) { _ in
+            flag.posted = true
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        PopoverController(rootView: EmptyView()).popoverDidClose(Notification(name: NSPopover.didCloseNotification))
+
+        #expect(flag.posted)
     }
 }
 

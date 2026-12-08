@@ -48,8 +48,8 @@ nonisolated struct HTTPRequest: Equatable, Sendable {
                            headers: headers, body: Data(body.prefix(length)))
     }
 
-    /// Only the browser extension (or a local tool without an Origin) may talk to the bridge.
-    /// Web pages send an http(s) Origin and are refused; a wrong Host blocks DNS rebinding.
+    /// A request from the browser, as opposed to a web page or a wrong Host. Web pages send an http(s)
+    /// Origin and are refused; a wrong Host blocks DNS rebinding. The token (`Bridge`) does the rest.
     var isAllowed: Bool {
         if let host = headers["host"], !["127.0.0.1:\(LocalServer.port)", "localhost:\(LocalServer.port)"].contains(host) {
             return false
@@ -57,6 +57,39 @@ nonisolated struct HTTPRequest: Equatable, Sendable {
         guard let origin = headers["origin"] else { return true }
         return ["chrome-extension://", "extension://", "moz-extension://", "safari-web-extension://"]
             .contains { origin.hasPrefix($0) }
+    }
+}
+
+/// What the bridge answers: the status code, the body, and whether the extension asked.
+nonisolated struct BridgeAnswer: Equatable, Sendable {
+    var status: Int
+    var body: Data
+    /// Updates "Extension: Connected" in Settings.
+    var isContact: Bool
+}
+
+/// The bridge's rules, apart from the network, so they can be tested.
+nonisolated enum Bridge {
+    /// Only the Focus extension gets through: it alone has the token the app writes into its installed
+    /// copy. Another extension, a web page that guesses it, or a tool without it gets nothing.
+    static func answer(to request: HTTPRequest, token: String, status: () -> BridgeStatus,
+                       record: (BridgeSlip) -> Void) -> BridgeAnswer {
+        guard !token.isEmpty, request.headers["x-focus-token"] == token, request.isAllowed else {
+            return BridgeAnswer(status: 403, body: Data(), isContact: false)
+        }
+        switch (request.method, request.path) {
+        case ("GET", "/status"):
+            return BridgeAnswer(status: 200, body: (try? JSONEncoder().encode(status())) ?? Data("{}".utf8), isContact: true)
+        case ("POST", "/slip"):
+            guard let slip = try? JSONDecoder().decode(BridgeSlip.self, from: request.body),
+                  slip.kind != .app, slip.target.count <= 253 else {
+                return BridgeAnswer(status: 400, body: Data(), isContact: true)
+            }
+            record(slip)
+            return BridgeAnswer(status: 204, body: Data(), isContact: true)
+        default:
+            return BridgeAnswer(status: 404, body: Data(), isContact: true)
+        }
     }
 }
 
@@ -73,6 +106,8 @@ final class LocalServer {
         BridgeStatus(inSession: false, active: false, distractingSites: [], continuedTargets: [])
     }
     @ObservationIgnored var slipHandler: (BridgeSlip) -> Void = { _ in }
+    /// The token every request must carry; the one the installed extension was given.
+    @ObservationIgnored var expectedToken: () -> String = { "" }
     @ObservationIgnored private var listener: NWListener?
 
     func isExtensionConnected(at now: Date = .now) -> Bool {
@@ -132,23 +167,9 @@ final class LocalServer {
     }
 
     private func respond(to request: HTTPRequest, on connection: NWConnection) {
-        guard request.isAllowed else { return send(403, Data(), on: connection) }
-        lastContact = .now
-
-        switch (request.method, request.path) {
-        case ("GET", "/status"):
-            let body = (try? JSONEncoder().encode(statusProvider())) ?? Data("{}".utf8)
-            send(200, body, on: connection)
-        case ("POST", "/slip"):
-            guard let slip = try? JSONDecoder().decode(BridgeSlip.self, from: request.body),
-                  slip.kind != .app, slip.target.count <= 253 else {
-                return send(400, Data(), on: connection)
-            }
-            slipHandler(slip)
-            send(204, Data(), on: connection)
-        default:
-            send(404, Data(), on: connection)
-        }
+        let answer = Bridge.answer(to: request, token: expectedToken(), status: statusProvider, record: slipHandler)
+        if answer.isContact { lastContact = .now }
+        send(answer.status, answer.body, on: connection)
     }
 
     private func send(_ status: Int, _ body: Data, on connection: NWConnection) {

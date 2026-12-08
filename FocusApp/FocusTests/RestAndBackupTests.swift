@@ -53,7 +53,7 @@ struct RestDayTests {
     @Test func goalPercentagesAndPerfectStreakSkipRestDays() {
         var book = HabitBook()
         book.add("Read", on: midnight(2), calendar: calendar)
-        let id = book.current[0].id
+        let id = book.standing[0].id
         book.toggle(id, on: midnight(2), now: midnight(2), calendar: calendar)
         book.toggle(id, on: midnight(4), now: midnight(4), calendar: calendar)
         let rest: (Date) -> Bool = { calendar.isDate($0, inSameDayAs: midnight(3)) }
@@ -77,7 +77,7 @@ struct RestDayTests {
         // A tick at 2 AM on the 5th belongs to the 4th: only the study day's own date can be ticked.
         var book = HabitBook()
         book.add("Sleep", on: midnight(4), calendar: calendar)
-        let id = book.current[0].id
+        let id = book.standing[0].id
         let studyDay = StudyDay.of(date(2026, 3, 5, 2), calendar: calendar)
         book.toggle(id, on: studyDay, now: studyDay, calendar: calendar)
         #expect(book.progress(on: midnight(4), calendar: calendar) == (1, 1))
@@ -127,8 +127,92 @@ struct AutoBackupTests {
         #expect(FileManager.default.fileExists(atPath: manual.path))
     }
 
+    @Test func aCopyKeepsTheGoalsAndTargetsWithIt() throws {
+        let (root, store, backups) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var book = HabitBook()
+        book.add("Read", on: date(2026, 3, 1))
+        book.setWeekdays([2, 4], for: book.standing[0].id, on: date(2026, 3, 1))
+        var targets = GoalHistory(minutes: 120)
+        targets.setRest(true, on: date(2026, 3, 1))
+        let settings = SettingsBackup(goals: book, targets: targets)
+
+        let copy = try #require(AutoBackup.runIfDue(store: store, backups: backups, settings: settings, now: date(2026, 3, 1)))
+        #expect(SettingsBackup.read(from: copy) == settings)
+        // An older copy has none.
+        let older = root.appending(path: "older", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
+        #expect(SettingsBackup.read(from: older) == nil)
+    }
+
     @Test func doesNothingWithoutAStore() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "focus-backup-\(UUID().uuidString)")
         #expect(AutoBackup.runIfDue(store: root.appending(path: "Focus.store"), backups: root) == nil)
+    }
+
+    @Test func putsTheNewestCopyBackAndKeepsWhatWasThere() throws {
+        let (root, store, backups) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        AutoBackup.runIfDue(store: store, backups: backups, now: date(2026, 3, 1))
+        // A week later the store is damaged.
+        try Data("damaged".utf8).write(to: store)
+        let backup = try #require(StoreRestore.newest(in: backups))
+
+        let kept = try StoreRestore.restore(backup.url, to: store, backups: backups, now: date(2026, 3, 8))
+
+        #expect(try String(contentsOf: store, encoding: .utf8) == "db")
+        #expect(try String(contentsOf: URL(filePath: store.path + "-wal"), encoding: .utf8) == "wal")
+        #expect(try String(contentsOf: kept.appending(path: "Focus.store"), encoding: .utf8) == "damaged")
+        // What was replaced isn't a copy: it is never offered as one, and trimming never removes it.
+        #expect(StoreRestore.newest(in: backups)?.url == backup.url)
+        #expect(kept.lastPathComponent.hasPrefix(StoreRestore.replacedPrefix))
+    }
+
+    @Test func undoPutsTheOriginalFilesBack() throws {
+        let (root, store, backups) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        AutoBackup.runIfDue(store: store, backups: backups, now: date(2026, 3, 1))
+        try Data("damaged".utf8).write(to: store)
+        let backup = try #require(StoreRestore.newest(in: backups))
+        let kept = try StoreRestore.restore(backup.url, to: store, backups: backups, now: date(2026, 3, 8))
+
+        StoreRestore.putBack(kept, to: store)
+
+        #expect(try String(contentsOf: store, encoding: .utf8) == "damaged")
+        #expect(try String(contentsOf: URL(filePath: store.path + "-wal"), encoding: .utf8) == "wal")
+        #expect(!FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    @Test func aCopyWithoutAStoreIsntRestored() throws {
+        let (root, store, backups) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let empty = backups.appending(path: "auto-20260301-000000", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+
+        #expect(throws: (any Error).self) {
+            try StoreRestore.restore(empty, to: store, backups: backups)
+        }
+        #expect(try String(contentsOf: store, encoding: .utf8) == "db")
+        // Nothing was moved aside.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: backups.path) == ["auto-20260301-000000"])
+    }
+
+    @Test func aCopyThatCantBeCompletedPutsEverythingBack() throws {
+        let (root, store, backups) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let copy = backups.appending(path: "auto-20260301-000000", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        try Data("newer".utf8).write(to: copy.appending(path: "Focus.store"))
+        let locked = copy.appending(path: "Focus.store-wal")
+        try Data("log".utf8).write(to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path) }
+
+        #expect(throws: (any Error).self) {
+            try StoreRestore.restore(copy, to: store, backups: backups, now: date(2026, 3, 8))
+        }
+        #expect(try String(contentsOf: store, encoding: .utf8) == "db")
+        #expect(try String(contentsOf: URL(filePath: store.path + "-wal"), encoding: .utf8) == "wal")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: backups.path) == ["auto-20260301-000000"])
     }
 }

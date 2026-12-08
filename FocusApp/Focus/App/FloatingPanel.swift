@@ -2,7 +2,13 @@ import AppKit
 import SwiftUI
 
 /// A borderless, non-activating floating panel (like Spotlight) that can still take keys.
+///
+/// Panels appear while you may be typing somewhere else, and a rating panel reads 1–5. So one never takes
+/// the keyboard by itself: moving the pointer over it, or clicking it, does.
 final class FloatingPanel: NSPanel {
+    /// Where the pointer was when the panel was shown.
+    private var pointerWhenShown = NSPoint.zero
+
     init<Content: View>(rootView: Content) {
         super.init(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
                    backing: .buffered, defer: false)
@@ -13,9 +19,10 @@ final class FloatingPanel: NSPanel {
         // The SwiftUI content draws its own soft shadow; the window shadow would trace the clear margin as a dark ring.
         hasShadow = false
         hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
         isMovableByWindowBackground = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let host = NSHostingView(rootView: rootView)
+        let host = PanelHostView(rootView: rootView)
         host.sizingOptions = [.intrinsicContentSize]
         contentView = host
         setContentSize(host.fittingSize)
@@ -38,12 +45,26 @@ final class FloatingPanel: NSPanel {
             }
             setFrameOrigin(origin)
         }
+        pointerWhenShown = NSEvent.mouseLocation
         alphaValue = 0
-        makeKeyAndOrderFront(nil)
+        // Shown without the keyboard; `PanelHostView` hands it over when you go for the panel.
+        orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.1 : 0.25
             animator().alphaValue = 1
         }
+    }
+
+    /// The pointer moved over the panel: from now on it has the keyboard.
+    func pointerMovedOver() {
+        if !isKeyWindow { makeKey() }
+    }
+
+    /// The pointer entered the panel, unless it was merely resting where the panel appeared.
+    func pointerEntered() {
+        let pointer = NSEvent.mouseLocation
+        if abs(pointer.x - pointerWhenShown.x) < 1, abs(pointer.y - pointerWhenShown.y) < 1 { return }
+        pointerMovedOver()
     }
 
     func dismiss() {
@@ -54,6 +75,34 @@ final class FloatingPanel: NSPanel {
             MainActor.assumeIsolated { self?.orderOut(nil) }
         })
     }
+}
+
+/// The panel's content. It tells the panel when the pointer moves over it, and lets a first click land
+/// on a panel that doesn't have the keyboard yet.
+private final class PanelHostView<Content: View>: NSHostingView<Content> {
+    private var hoverArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard hoverArea == nil else { return }
+        // Active while another app is in front, since the panel never activates its own.
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        (window as? FloatingPanel)?.pointerEntered()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        (window as? FloatingPanel)?.pointerMovedOver()
+    }
+
+    override func acceptsFirstMouse(for sender: NSEvent?) -> Bool { true }
 }
 
 extension View {

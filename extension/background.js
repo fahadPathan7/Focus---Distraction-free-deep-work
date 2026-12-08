@@ -4,14 +4,31 @@
 const API = "http://127.0.0.1:47823";
 const CACHE_MS = 3000;
 
+// The app writes token.js into the installed copy of this extension. Only requests carrying that
+// token reach the app, so no other extension (or web page) can use the bridge.
+try { importScripts("token.js"); } catch {}
+const AUTH = { "X-Focus-Token": globalThis.FocusToken ?? "" };
+
 let cache = { at: 0, status: null };
+// The request being made, shared by every tab that asks meanwhile.
+let inflight = null;
 let lastIconState = null;
 
 async function getStatus(force = false) {
+  if (inflight) return inflight;
   if (!force && Date.now() - cache.at < CACHE_MS) return cache.status;
+  try {
+    inflight = fetchStatus();
+    return await inflight;
+  } finally {
+    inflight = null;
+  }
+}
+
+async function fetchStatus() {
   let status = null;
   try {
-    const response = await fetch(`${API}/status`, { cache: "no-store" });
+    const response = await fetch(`${API}/status`, { cache: "no-store", headers: AUTH });
     if (response.ok) status = await response.json();
   } catch {
     status = null; // App not running.
@@ -25,7 +42,7 @@ async function postSlip(slip) {
   try {
     const response = await fetch(`${API}/slip`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...AUTH, "Content-Type": "application/json" },
       body: JSON.stringify(slip),
     });
     cache.at = 0; // The next status read reflects the slip.

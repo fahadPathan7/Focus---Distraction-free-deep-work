@@ -31,4 +31,13 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     func close() {
         if popover.isShown { popover.performClose(nil) }
     }
+
+    func popoverDidClose(_ notification: Notification) {
+        NotificationCenter.default.post(name: .popoverDidClose, object: nil)
+    }
+}
+
+extension Notification.Name {
+    /// Posted after the menu closes. Its views stay alive in between, so anything half-finished resets itself.
+    static let popoverDidClose = Notification.Name("Focus.popoverDidClose")
 }

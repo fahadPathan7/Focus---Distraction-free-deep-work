@@ -184,6 +184,9 @@ nonisolated struct GoalHistory: Codable, Hashable, Sendable {
         let usual = defaultMinutes(weekday: calendar.component(.weekday, from: date), asOf: date, calendar: calendar)
         overrides[Self.key(date, calendar: calendar)] = minutes == usual ? nil : minutes
     }
+
+    /// Whether only the starting defaults are here: no weekday was changed, no day was set apart or marked as rest.
+    var isFresh: Bool { weekly.count == 1 && overrides.isEmpty && rest.isEmpty }
 }
 
 /// Everything that happened on one calendar day.

@@ -281,28 +281,40 @@ struct MonthlyChart: View {
 
 // MARK: - Year heatmap
 
-/// GitHub-style grid: green = target met, orange = not met, darker = more focus time.
+/// GitHub-style grid: green = target met, red = not met, darker = more focus time.
 struct HeatmapView: View {
     var year: DateInterval
     var days: [Date: DayStats]
     var targetSeconds: (Date) -> Double
-    var isRest: (Date) -> Bool = { _ in false }
-    var calendar = Calendar.current
+    var isRest: (Date) -> Bool
+    var calendar: Calendar
 
+    /// Columns of 7 dates (nil outside the year), worked out once per layout rather than on every redraw.
+    private let weeks: [[Date?]]
+    private let hasRestDay: Bool
+    /// Which day is hovered. Only `HoverCaption` reads it, so hovering redraws that line alone.
+    @State private var hover = HeatmapHover()
     @State private var width: CGFloat = 700
-    @State private var hovered: Date?
 
     private let gap: CGFloat = 3
     private let labelWidth: CGFloat = 30
 
+    init(year: DateInterval, days: [Date: DayStats], targetSeconds: @escaping (Date) -> Double,
+         isRest: @escaping (Date) -> Bool = { _ in false }, calendar: Calendar = Calendar.current) {
+        self.year = year
+        self.days = days
+        self.targetSeconds = targetSeconds
+        self.isRest = isRest
+        self.calendar = calendar
+        weeks = Self.columns(for: year, calendar: calendar)
+        hasRestDay = Self.containsRestDay(year, calendar: calendar, isRest: isRest)
+    }
+
     var body: some View {
-        let weeks = columns
         let cell = max(7, min(16, floor((width - labelWidth) / CGFloat(max(1, weeks.count))) - gap))
+        let today = StudyDay.today
         VStack(alignment: .leading, spacing: Spacing.s) {
-            Text(hoverText)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(hovered == nil ? .secondary : .primary)
-                .animation(nil, value: hovered)
+            HoverCaption(hover: hover) { description(for: $0) }
 
             HStack(alignment: .top, spacing: 0) {
                 weekdayLabels(cell: cell)
@@ -312,7 +324,7 @@ struct HeatmapView: View {
                         ForEach(weeks.indices, id: \.self) { column in
                             VStack(spacing: gap) {
                                 ForEach(0..<7, id: \.self) { row in
-                                    cellView(weeks[column][row], size: cell)
+                                    cellView(weeks[column][row], size: cell, today: today)
                                 }
                             }
                         }
@@ -329,7 +341,7 @@ struct HeatmapView: View {
     // MARK: Layout
 
     /// Columns of 7 dates (nil outside the year).
-    private var columns: [[Date?]] {
+    private static func columns(for year: DateInterval, calendar: Calendar) -> [[Date?]] {
         guard let gridStart = calendar.dateInterval(of: .weekOfYear, for: year.start)?.start else { return [] }
         var result: [[Date?]] = []
         var weekStart = gridStart
@@ -347,23 +359,24 @@ struct HeatmapView: View {
     }
 
     @ViewBuilder
-    private func cellView(_ date: Date?, size: CGFloat) -> some View {
+    private func cellView(_ date: Date?, size: CGFloat, today: Date) -> some View {
         let shape = RoundedRectangle(cornerRadius: max(2, size * 0.22), style: .continuous)
         if let date {
             let stats = days[date]
-            let isToday = calendar.isDate(date, inSameDayAs: StudyDay.today)
-            let isFuture = date > StudyDay.today
+            let isToday = calendar.isDate(date, inSameDayAs: today)
+            let isFuture = date > today
+            let text = description(for: date)
             shape
                 .fill(fill(for: stats?.focusSeconds ?? 0, status: stats?.targetStatus ?? .missed,
                            rest: isRest(date), future: isFuture))
                 .overlay(shape.strokeBorder(isToday ? Color.primary.opacity(0.8) : .clear, lineWidth: 1.5))
                 .frame(width: size, height: size)
                 .onHover { inside in
-                    if inside { hovered = date } else if hovered == date { hovered = nil }
+                    if inside { hover.day = date } else if hover.day == date { hover.day = nil }
                 }
-                .help(description(for: date))
+                .help(text)
                 .accessibilityElement()
-                .accessibilityLabel(description(for: date))
+                .accessibilityLabel(text)
         } else {
             Color.clear.frame(width: size, height: size)
         }
@@ -424,7 +437,7 @@ struct HeatmapView: View {
     }
 
     /// Only worth a legend entry when the year has one.
-    private var hasRestDay: Bool {
+    private static func containsRestDay(_ year: DateInterval, calendar: Calendar, isRest: (Date) -> Bool) -> Bool {
         var day = year.start
         while day < year.end {
             if isRest(day) { return true }
@@ -434,11 +447,6 @@ struct HeatmapView: View {
         return false
     }
 
-    private var hoverText: String {
-        guard let hovered else { return "Hover a day to see details." }
-        return description(for: hovered)
-    }
-
     private func description(for date: Date) -> String {
         let label = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         let target = "target \(Fmt.duration(targetSeconds(date)))"
@@ -446,6 +454,25 @@ struct HeatmapView: View {
         guard let stats = days[date], stats.focusSeconds > 0 else { return "\(label) · \(target) · no focus\(rest)" }
         return "\(label) · \(target) (\(stats.targetStatus.label.lowercased())) · \(Fmt.duration(stats.focusSeconds))"
             + " · score \(stats.score) · rating \(Fmt.rating(stats.averageRating))"
+    }
+}
+
+/// Which day of the heatmap is hovered.
+@Observable
+private final class HeatmapHover {
+    var day: Date?
+}
+
+/// The line above the grid that describes the hovered day. A view of its own, so a hover redraws only this.
+private struct HoverCaption: View {
+    var hover: HeatmapHover
+    var describe: (Date) -> String
+
+    var body: some View {
+        Text(hover.day.map(describe) ?? "Hover a day to see details.")
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(hover.day == nil ? Color.secondary : Color.primary)
+            .animation(nil, value: hover.day)
     }
 }
 

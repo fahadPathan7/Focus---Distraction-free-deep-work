@@ -1,6 +1,7 @@
 import Foundation
 
-/// One of the fixed things to do every day. Shown as "Daily goals"; unrelated to the focus score.
+/// One of the things to do on certain days of the week, or on one day only. Shown as "Daily goals"; unrelated to the
+/// focus score.
 nonisolated struct Habit: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
@@ -8,9 +9,18 @@ nonisolated struct Habit: Codable, Identifiable, Hashable, Sendable {
     var addedDay: String
     /// First day it no longer applies.
     var removedDay: String?
+    /// The one day this goal is for, when it was added from the menu for that day only.
+    var onlyDay: String?
 
     /// "yyyy-MM-dd" → name from that day on, so renaming leaves earlier days as they were.
     var renames: [String: String]?
+    /// "yyyy-MM-dd" → weekdays (1 = Sunday … 7) it applies to from that day on. Until then: every day.
+    var schedules: [String: [Int]]?
+
+    var isOneOff: Bool { onlyDay != nil }
+
+    /// Every day of the week.
+    static let allWeekdays = Array(1...7)
 
     func name(on key: String) -> String {
         let latest = renames?.keys.filter { $0 <= key }.max()
@@ -19,7 +29,18 @@ nonisolated struct Habit: Codable, Identifiable, Hashable, Sendable {
 
     var latestName: String { name(on: "9999-99-99") }
 
-    func applies(on key: String) -> Bool { key >= addedDay && removedDay.map { key < $0 } != false }
+    /// The weekdays it applies to on `key` (1 = Sunday … 7).
+    func weekdays(on key: String) -> [Int] {
+        guard let latest = schedules?.keys.filter({ $0 <= key }).max(), let days = schedules?[latest],
+              !days.isEmpty else { return Self.allWeekdays }
+        return days
+    }
+
+    /// `weekday` is 1 = Sunday … 7. A goal for one day only applies there; any other on its days and weekdays.
+    func applies(on key: String, weekday: Int) -> Bool {
+        if let onlyDay { return key == onlyDay }
+        return key >= addedDay && removedDay.map { key < $0 } != false && weekdays(on: key).contains(weekday)
+    }
 }
 
 /// How a day's goals went, for the calendar colours.
@@ -46,7 +67,8 @@ nonisolated enum GoalDayStatus: Equatable, Sendable {
     }
 }
 
-/// The daily goals and which were ticked on which day. Only you tick them; focus time plays no part. Adding or removing a goal never changes past days.
+/// The daily goals and which were ticked on which day. Only you tick them; focus time plays no part. Adding, removing
+/// or rescheduling a goal never changes past days: each day keeps the goals that applied to it.
 nonisolated struct HabitBook: Codable, Equatable, Sendable {
     private(set) var habits: [Habit] = []
     /// "yyyy-MM-dd" → goals ticked that day.
@@ -63,14 +85,26 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
 
     private static func key(_ date: Date, _ calendar: Calendar) -> String { GoalHistory.key(date, calendar: calendar) }
 
-    /// Goals that apply to `date`, in list order.
+    /// Goals that apply to `date`, in list order: the standing ones first, then any added for that day only.
     func habits(on date: Date, calendar: Calendar = .current) -> [Habit] {
         let key = Self.key(date, calendar)
-        return habits.filter { $0.applies(on: key) }
+        let applying = habits.filter { $0.applies(on: key, weekday: calendar.component(.weekday, from: date)) }
+        return applying.filter { !$0.isOneOff } + applying.filter(\.isOneOff)
     }
 
-    /// Goals still on the list.
-    var current: [Habit] { habits.filter { $0.removedDay == nil } }
+    /// The list Settings manages. A goal for one day only isn't among them.
+    var standing: [Habit] { habits.filter { $0.removedDay == nil && !$0.isOneOff } }
+
+    /// Goals added from the menu for `date` only.
+    func oneOffs(on date: Date, calendar: Calendar = .current) -> [Habit] {
+        let key = Self.key(date, calendar)
+        return habits.filter { $0.onlyDay == key }
+    }
+
+    /// The weekdays `id` applies to on `date` (1 = Sunday … 7); every day when there is no such goal.
+    func weekdays(_ id: UUID, on date: Date, calendar: Calendar = .current) -> [Int] {
+        habits.first { $0.id == id }?.weekdays(on: Self.key(date, calendar)) ?? Habit.allWeekdays
+    }
 
     func isDone(_ habit: Habit, on date: Date, calendar: Calendar = .current) -> Bool {
         done[Self.key(date, calendar)]?.contains(habit.id) == true
@@ -95,15 +129,34 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
     }
 
     mutating func add(_ name: String, on date: Date, calendar: Calendar = .current) {
-        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        guard !trimmed.isEmpty else { return }
+        guard let trimmed = Self.cleaned(name) else { return }
         habits.append(Habit(name: trimmed, addedDay: Self.key(date, calendar)))
+    }
+
+    /// A goal for `date` only, added from the menu.
+    mutating func addOneOff(_ name: String, on date: Date, calendar: Calendar = .current) {
+        guard let trimmed = Self.cleaned(name) else { return }
+        let key = Self.key(date, calendar)
+        habits.append(Habit(name: trimmed, addedDay: key, onlyDay: key))
+    }
+
+    /// Applies to `weekdays` (1 = Sunday … 7) from `date` on; earlier days keep their weekdays. One stays on.
+    mutating func setWeekdays(_ weekdays: Set<Int>, for id: UUID, on date: Date, calendar: Calendar = .current) {
+        guard let index = habits.firstIndex(where: { $0.id == id }) else { return }
+        let kept = weekdays.intersection(Set(Habit.allWeekdays))
+        guard !kept.isEmpty else { return }
+        let key = Self.key(date, calendar)
+        habits[index].schedules = (habits[index].schedules ?? [:]).merging([key: kept.sorted()]) { _, new in new }
+    }
+
+    private static func cleaned(_ name: String) -> String? {
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Applies from `date` on; earlier days keep the old name.
     mutating func rename(_ id: UUID, to name: String, on date: Date, calendar: Calendar = .current) {
-        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        guard !trimmed.isEmpty, let index = habits.firstIndex(where: { $0.id == id }) else { return }
+        guard let trimmed = Self.cleaned(name), let index = habits.firstIndex(where: { $0.id == id }) else { return }
         let key = Self.key(date, calendar)
         if habits[index].addedDay >= key {
             habits[index].name = trimmed
@@ -128,7 +181,7 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
 
     /// Swaps a goal with its neighbour on the current list (`offset` −1 up, +1 down).
     mutating func move(_ id: UUID, by offset: Int) {
-        let list = current
+        let list = standing
         guard let from = list.firstIndex(where: { $0.id == id }), list.indices.contains(from + offset),
               let a = habits.firstIndex(where: { $0.id == id }),
               let b = habits.firstIndex(where: { $0.id == list[from + offset].id }) else { return }
@@ -136,6 +189,12 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
     }
 
     mutating func clearTicks() { done = [:] }
+
+    /// Whether anything here is from before `date`: a list that has just started has only its goals, none ticked.
+    func isFresh(asOf date: Date = StudyDay.today, calendar: Calendar = .current) -> Bool {
+        let key = Self.key(date, calendar)
+        return done.isEmpty && habits.allSatisfy { $0.addedDay >= key }
+    }
 
     /// First day any goal applied.
     func firstDay(calendar: Calendar = .current) -> Date? {
@@ -145,14 +204,20 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    /// When to send the evening reminder over the next week; today is left out once everything is done.
+    /// When to send the evening reminder over the next week. Today is left out once everything is done, and so is
+    /// any day without goals (`hasGoals`).
     static func reminderDates(now: Date, minutesAfterMidnight: Int, todayComplete: Bool,
-                              days: Int = 7, calendar: Calendar = .current) -> [Date] {
+                              days: Int = 7, calendar: Calendar = .current,
+                              hasGoals: (Date) -> Bool = { _ in true }) -> [Date] {
         // A day's reminder belongs to its study day, which only starts at 4 AM.
         let today = StudyDay.of(now, calendar: calendar)
+        // One set between midnight and 4 AM comes at the end of that day, on the next calendar day.
+        let calendarDaysLater = minutesAfterMidnight < StudyDay.resetHour * 60 ? 1 : 0
         return (0..<days).compactMap { offset in
             guard !(offset == 0 && todayComplete),
-                  let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  let studyDay = calendar.date(byAdding: .day, value: offset, to: today),
+                  hasGoals(studyDay),
+                  let day = calendar.date(byAdding: .day, value: calendarDaysLater, to: studyDay),
                   let time = calendar.date(bySettingHour: minutesAfterMidnight / 60,
                                            minute: minutesAfterMidnight % 60, second: 0, of: day),
                   time > now else { return nil }
@@ -227,13 +292,14 @@ extension HabitBook {
         }.count
     }
 
-    /// Days in a row at 100%. Today doesn't break it until it's over.
+    /// Days in a row at 100%. Today doesn't break it until it's over; a day without goals is skipped.
     func perfectStreak(today: Date, calendar: Calendar = .current, isRest: (Date) -> Bool = { _ in false }) -> StreakInfo {
         var info = StreakInfo()
         var run = 0
         for day in trackedDays(today: today, calendar: calendar) where !isRest(day) {
             let progress = progress(on: day, calendar: calendar)
-            if progress.total > 0 && progress.done == progress.total {
+            guard progress.total > 0 else { continue }
+            if progress.done == progress.total {
                 run += 1
                 info.best = max(info.best, run)
             } else if !calendar.isDate(day, inSameDayAs: today) {
@@ -242,5 +308,24 @@ extension HabitBook {
         }
         info.current = run
         return info
+    }
+
+    /// One row per day that had goals, newest last: date, done, total, percent, the goals ticked, the ones missed.
+    func exportCSV(today: Date, calendar: Calendar = .current) -> String {
+        var lines = ["date,done,total,percent,ticked,missed"]
+        for day in trackedDays(today: today, calendar: calendar) {
+            let list = habits(on: day, calendar: calendar)
+            let ticked = list.filter { isDone($0, on: day, calendar: calendar) }
+            guard !list.isEmpty else { continue }
+            let missed = list.filter { !ticked.contains($0) }
+            let percent = Self.percent(done: ticked.count, total: list.count)
+            lines.append("\(Self.key(day, calendar)),\(ticked.count),\(list.count),\(percent),\(csvNames(ticked, on: day, calendar: calendar)),\(csvNames(missed, on: day, calendar: calendar))")
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func csvNames(_ list: [Habit], on day: Date, calendar: Calendar) -> String {
+        "\"" + list.map { name(of: $0, on: day, calendar: calendar).replacingOccurrences(of: "\"", with: "\"\"") }
+            .joined(separator: "; ") + "\""
     }
 }

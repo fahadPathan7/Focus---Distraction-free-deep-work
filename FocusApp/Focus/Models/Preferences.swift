@@ -17,6 +17,18 @@ nonisolated struct HotKeyCombo: Codable, Equatable, Sendable {
     static let standard = HotKeyCombo(keyCode: 3, modifiers: 256 | 2048, display: "⌥⌘F")
 }
 
+/// The daily goals and targets as they were when a weekly copy was made, so the copy holds everything.
+nonisolated struct SettingsBackup: Codable, Equatable, Sendable {
+    var goals: HabitBook
+    var targets: GoalHistory
+
+    /// The settings kept in a weekly copy; nil for an older copy without them.
+    static func read(from folder: URL) -> SettingsBackup? {
+        guard let data = try? Data(contentsOf: folder.appending(path: AutoBackup.settingsFile)) else { return nil }
+        return try? JSONDecoder().decode(SettingsBackup.self, from: data)
+    }
+}
+
 /// User settings, stored in UserDefaults.
 @Observable
 final class Preferences {
@@ -40,8 +52,13 @@ final class Preferences {
     var hotKey: HotKeyCombo { didSet { store(hotKey, Keys.hotKey) } }
     var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.onboarding) } }
     var goalCelebratedDay: Date? { didSet { defaults.set(goalCelebratedDay, forKey: Keys.celebrated) } }
+    /// The study day the last goal was ticked on, for the one-time glow.
+    var goalsCelebratedDay: Date? { didSet { defaults.set(goalsCelebratedDay, forKey: Keys.goalsCelebrated) } }
     var distractingApps: [DistractingApp] { didSet { store(distractingApps, Keys.apps) } }
     var distractingSites: [String] { didSet { defaults.set(distractingSites, forKey: Keys.sites) } }
+    /// Shared secret with the browser extension. The app writes it into the installed copy, and only
+    /// a request that carries it reaches the bridge.
+    let bridgeToken: String
 
     // MARK: Daily goals (habits)
 
@@ -72,6 +89,19 @@ final class Preferences {
     /// Only the current study day can be marked, so past days stay as they were.
     var isRestToday: Bool { goalHistory.isRest(StudyDay.today) }
     func setRestToday(_ on: Bool) { goalHistory.setRest(on, on: StudyDay.today) }
+
+    // MARK: Weekly copies
+
+    /// The goals and targets for a weekly copy. They live here, outside the history file the copy takes.
+    var settingsForBackup: SettingsBackup { SettingsBackup(goals: habitBook, targets: goalHistory) }
+
+    /// Puts back the goals and targets of a weekly copy, each only where nothing recorded here would be lost:
+    /// a copy is up to a week old, and the history file is what gets damaged.
+    func restore(from backup: SettingsBackup?) {
+        guard let backup else { return }
+        if habitBook.isFresh() { habitBook = backup.goals }
+        if goalHistory.isFresh { goalHistory = backup.targets }
+    }
 
     private func clampTarget(_ minutes: Int) -> Int {
         min(GoalHistory.range.upperBound, max(GoalHistory.range.lowerBound, minutes))
@@ -162,8 +192,11 @@ final class Preferences {
         hotKey = Self.load(HotKeyCombo.self, Keys.hotKey, defaults) ?? .standard
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarding)
         goalCelebratedDay = defaults.object(forKey: Keys.celebrated) as? Date
+        goalsCelebratedDay = defaults.object(forKey: Keys.goalsCelebrated) as? Date
         distractingApps = Self.load([DistractingApp].self, Keys.apps, defaults) ?? Self.defaultApps
         distractingSites = defaults.stringArray(forKey: Keys.sites) ?? Self.defaultSites
+        bridgeToken = defaults.string(forKey: Keys.bridgeToken) ?? UUID().uuidString + UUID().uuidString
+        defaults.set(bridgeToken, forKey: Keys.bridgeToken)
     }
 
     static let defaultApps: [DistractingApp] = [
@@ -208,7 +241,9 @@ final class Preferences {
         static let hotKey = "pref.hotKey"
         static let onboarding = "pref.hasCompletedOnboarding"
         static let celebrated = "pref.goalCelebratedDay"
+        static let goalsCelebrated = "pref.goalsCelebratedDay"
         static let apps = "pref.distractingApps"
         static let sites = "pref.distractingSites"
+        static let bridgeToken = "pref.bridgeToken"
     }
 }

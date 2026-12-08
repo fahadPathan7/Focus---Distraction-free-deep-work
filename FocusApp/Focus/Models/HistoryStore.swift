@@ -4,13 +4,16 @@ import SwiftData
 import os
 
 /// Reads and writes saved sessions and subjects. Keeps value snapshots for the UI.
+///
+/// Changing one session or subject updates the lists in place, so saving never reads the whole
+/// history again. `reload()` does that, and runs at launch, after a reset, and when a save fails.
 @Observable
 final class HistoryStore: SessionRecorder {
     private(set) var subjects: [SubjectInfo] = []
     private(set) var snapshots: [SessionSnapshot] = []
     /// Focus seconds per study day (by session start).
     private(set) var dayTotals: [Date: Double] = [:]
-    /// Bumped on every reload; observe it to refresh derived data.
+    /// Bumped on every change; observe it to refresh derived data.
     private(set) var revision = 0
 
     @ObservationIgnored let context: ModelContext
@@ -42,28 +45,68 @@ final class HistoryStore: SessionRecorder {
 
     // MARK: - Loading
 
+    /// Reads everything from the store.
     func reload() {
         do {
             let subjectModels = try context.fetch(FetchDescriptor<StudySubject>(sortBy: [SortDescriptor(\.sortIndex)]))
             subjects = subjectModels.map(\.info)
-            let sessions = try context.fetch(FetchDescriptor<FocusSession>(sortBy: [SortDescriptor(\.startedAt)]))
-            snapshots = sessions.map(\.snapshot)
-            var totals: [Date: Double] = [:]
-            for s in snapshots { totals[StudyDay.of(s.startedAt, calendar: calendar), default: 0] += s.focusedSeconds }
-            dayTotals = totals
+            snapshots = try context.fetch(FetchDescriptor<FocusSession>(sortBy: [SortDescriptor(\.startedAt)])).map(\.snapshot)
+            dayTotals = Self.totalsByDay(snapshots, calendar: calendar)
             revision += 1
         } catch {
             Log.data.error("Reload failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    private func save() {
+    /// Reads the subjects only: editing a topic never changes the sessions.
+    private func reloadSubjects() {
+        do {
+            let models = try context.fetch(FetchDescriptor<StudySubject>(sortBy: [SortDescriptor(\.sortIndex)]))
+            subjects = models.map(\.info)
+            revision += 1
+        } catch {
+            Log.data.error("Reload failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Writes the pending changes, and says whether it worked. When it didn't, the lists are read
+    /// again, since they hold whatever is still pending.
+    @discardableResult
+    private func save() -> Bool {
         do {
             try context.save()
+            return true
         } catch {
             Log.data.error("Save failed: \(error.localizedDescription, privacy: .public)")
+            reload()
+            return false
         }
-        reload()
+    }
+
+    /// Sessions are kept in order of start, as a read gives them.
+    private static func totalsByDay(_ snapshots: [SessionSnapshot], calendar: Calendar) -> [Date: Double] {
+        var totals: [Date: Double] = [:]
+        for s in snapshots { totals[StudyDay.of(s.startedAt, calendar: calendar), default: 0] += s.focusedSeconds }
+        return totals
+    }
+
+    private func day(of snapshot: SessionSnapshot) -> Date { StudyDay.of(snapshot.startedAt, calendar: calendar) }
+
+    /// Puts a session among the snapshots, in order of start, and adds its time to its day.
+    private func insert(_ snapshot: SessionSnapshot) {
+        // The store keeps ids unique, so a session saved again takes its own place.
+        if let index = snapshots.firstIndex(where: { $0.id == snapshot.id }) { remove(at: index) }
+        let index = snapshots.firstIndex { $0.startedAt > snapshot.startedAt } ?? snapshots.count
+        snapshots.insert(snapshot, at: index)
+        dayTotals[day(of: snapshot), default: 0] += snapshot.focusedSeconds
+        revision += 1
+    }
+
+    private func remove(at index: Int) {
+        let snapshot = snapshots.remove(at: index)
+        let left = (dayTotals[day(of: snapshot)] ?? 0) - snapshot.focusedSeconds
+        // No entry for a day without sessions, as after a full read.
+        dayTotals[day(of: snapshot)] = left > 0.001 ? left : nil
     }
 
     private func subjectModel(_ id: UUID) -> StudySubject? {
@@ -93,19 +136,28 @@ final class HistoryStore: SessionRecorder {
             context.insert(event)
             event.session = session
         }
-        save()
+        guard save() else { return }
+        insert(session.snapshot)
     }
 
     func deleteSession(id: UUID) {
         guard let session = sessionModel(id) else { return }
         context.delete(session)
-        save()
+        guard save() else { return }
+        if let index = snapshots.firstIndex(where: { $0.id == id }) {
+            remove(at: index)
+            revision += 1
+        }
     }
 
     func setRating(_ rating: Int, sessionID: UUID) {
         guard let session = sessionModel(sessionID) else { return }
         session.rating = rating
-        save()
+        guard save() else { return }
+        if let index = snapshots.firstIndex(where: { $0.id == sessionID }) {
+            snapshots[index] = session.snapshot
+            revision += 1
+        }
     }
 
     // MARK: - Subjects
@@ -123,7 +175,8 @@ final class HistoryStore: SessionRecorder {
         let model = StudySubject(name: String(trimmed.prefix(40)), colorName: pick.rawValue,
                                  sortIndex: (subjects.map(\.sortIndex).max() ?? -1) + 1)
         context.insert(model)
-        save()
+        guard save() else { return model.info }
+        reloadSubjects()
         return model.info
     }
 
@@ -131,19 +184,22 @@ final class HistoryStore: SessionRecorder {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let model = subjectModel(id) else { return }
         model.name = String(trimmed.prefix(40))
-        save()
+        guard save() else { return }
+        reloadSubjects()
     }
 
     func setColor(_ id: UUID, _ color: SubjectColor) {
         guard let model = subjectModel(id) else { return }
         model.colorName = color.rawValue
-        save()
+        guard save() else { return }
+        reloadSubjects()
     }
 
     func setArchived(_ id: UUID, _ archived: Bool) {
         guard let model = subjectModel(id) else { return }
         model.isArchived = archived
-        save()
+        guard save() else { return }
+        reloadSubjects()
     }
 
     /// Deletes a subject that has no sessions yet; otherwise archives it to keep its history.
@@ -154,7 +210,8 @@ final class HistoryStore: SessionRecorder {
         } else {
             model.isArchived = true
         }
-        save()
+        guard save() else { return }
+        reloadSubjects()
     }
 
     /// Reorders active subjects (indices refer to `activeSubjects`).
@@ -162,7 +219,8 @@ final class HistoryStore: SessionRecorder {
         var ordered = activeSubjects
         ordered.move(fromOffsets: source, toOffset: destination)
         for (index, info) in ordered.enumerated() { subjectModel(info.id)?.sortIndex = index }
-        save()
+        guard save() else { return }
+        reloadSubjects()
     }
 
     // MARK: - Data
@@ -185,13 +243,14 @@ final class HistoryStore: SessionRecorder {
 
     func resetAll() {
         do {
-            try context.delete(model: SlipEvent.self)
-            try context.delete(model: FocusSession.self)
-            try context.delete(model: StudySubject.self)
+            // Deleting one by one avoids CoreData's batch-delete failure on the session/subject inverse.
+            for slip in try context.fetch(FetchDescriptor<SlipEvent>()) { context.delete(slip) }
+            for session in try context.fetch(FetchDescriptor<FocusSession>()) { context.delete(session) }
+            for subject in try context.fetch(FetchDescriptor<StudySubject>()) { context.delete(subject) }
         } catch {
             Log.data.error("Reset failed: \(error.localizedDescription, privacy: .public)")
         }
-        save()
+        if save() { reload() }
     }
 }
 

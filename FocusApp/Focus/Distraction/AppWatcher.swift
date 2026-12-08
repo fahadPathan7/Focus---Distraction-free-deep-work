@@ -10,6 +10,8 @@ final class AppWatcher {
     private let store: HistoryStore
     private let panel: WarningPanelController
     private var lastCalmApp: NSRunningApplication?
+    /// Whether the session was running at the last change (see `sessionChanged`).
+    private var wasFocusing = false
     private var observer: NSObjectProtocol?
 
     init(engine: SessionEngine, prefs: Preferences, store: HistoryStore, panel: WarningPanelController) {
@@ -25,6 +27,21 @@ final class AppWatcher {
         }
     }
 
+    /// Called after every state change. Nothing announces an app that is already in front, so a session
+    /// that starts running over one (from the "Break's over" panel, say) is reminded straight away.
+    func sessionChanged() {
+        let focusing = engine.isActivelyFocusing
+        defer { wasFocusing = focusing }
+        guard focusing, !wasFocusing,
+              let app = NSWorkspace.shared.frontmostApplication,
+              let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier else { return }
+        guard prefs.isDistracting(bundleID: bundleID) else {
+            lastCalmApp = app
+            return
+        }
+        warn(app, bundleID: bundleID)
+    }
+
     private func activated(_ app: NSRunningApplication?) {
         guard let app, let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier else { return }
 
@@ -38,6 +55,11 @@ final class AppWatcher {
             return
         }
 
+        warn(app, bundleID: bundleID)
+    }
+
+    /// Shows the reminder for a distracting app in front, unless this session already let it through.
+    private func warn(_ app: NSRunningApplication, bundleID: String) {
         guard engine.isActivelyFocusing, !engine.hasContinued(bundleID), panel.currentTarget != bundleID,
               let run = engine.focusRun else { return }
 

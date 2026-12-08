@@ -208,11 +208,14 @@ enum Persistence {
         return base
     }
 
+    static var storeURL: URL { supportDirectory.appending(path: "Focus.store") }
+    static var backupsDirectory: URL { supportDirectory.appending(path: "Backups", directoryHint: .isDirectory) }
+
     static func makeContainer(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let schema = Schema(versionedSchema: FocusSchemaV2.self)
         let config = inMemory
             ? ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-            : ModelConfiguration(schema: schema, url: url ?? supportDirectory.appending(path: "Focus.store"))
+            : ModelConfiguration(schema: schema, url: url ?? storeURL)
         return try ModelContainer(for: schema, migrationPlan: FocusMigrationPlan.self, configurations: [config])
     }
 }

@@ -135,10 +135,14 @@ struct TodaySummaryRow: View {
 
 struct StreakBadge: View {
     var days: Int
+    /// What the streak counts; the focus target's by default.
+    var help: String?
+    /// "3 days" instead of "3-day streak", for a row that's crowded already.
+    var compact = false
 
     var body: some View {
         if days > 0 {
-            Label("\(days)-day streak", systemImage: "flame.fill")
+            Label(compact ? "\(days) days" : "\(days)-day streak", systemImage: "flame.fill")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(Color.orange)
                 .padding(.horizontal, 6)
@@ -146,7 +150,7 @@ struct StreakBadge: View {
                 .background(Color.orange.opacity(0.14), in: Capsule())
                 .symbolRenderingMode(.hierarchical)
                 .fixedSize()
-                .help("Streak: \(days) day\(days == 1 ? "" : "s") in a row meeting your goal")
+                .help(help ?? "Streak: \(days) day\(days == 1 ? "" : "s") in a row meeting your goal")
                 .accessibilityLabel("Streak, \(days) days")
         }
     }

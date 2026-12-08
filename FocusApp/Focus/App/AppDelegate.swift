@@ -19,17 +19,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         NSApp.setActivationPolicy(.accessory)
         do {
-            let environment = try AppEnvironment()
+            let environment = try AppEnvironment.open()
             self.environment = environment
             environment.start()
             #if DEBUG
             if CommandLine.arguments.contains("--check-settings") { environment.debugCheckSettingsWindow() }
             #endif
         } catch {
+            let backups = Persistence.backupsDirectory
             let alert = NSAlert()
             alert.messageText = "Focus couldn't open its data"
             alert.informativeText = error.localizedDescription
-            alert.runModal()
+            alert.addButton(withTitle: "Quit")
+            if FileManager.default.fileExists(atPath: backups.path) { alert.addButton(withTitle: "Show Backups in Finder") }
+            NSApp.activate()
+            if alert.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting([backups])
+            }
             NSApp.terminate(nil)
         }
     }

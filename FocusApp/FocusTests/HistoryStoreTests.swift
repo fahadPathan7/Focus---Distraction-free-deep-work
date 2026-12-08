@@ -62,4 +62,61 @@ struct HistoryStoreTests {
         #expect(store.snapshots.first?.rating == 4)
         #expect(store.snapshots.first?.pauseOffsets == [])
     }
+
+    @Test func changesMadeInPlaceMatchAFullRead() throws {
+        let store = try makeStore(["Math"])
+        let math = try #require(store.activeSubjects.first?.id)
+        let start = Calendar.current.startOfDay(for: .now).addingTimeInterval(9 * 3600) // This morning, in every time zone.
+        let early = UUID(), late = UUID()
+        store.record(FinishedSession(id: late, subjectID: math, startedAt: start.addingTimeInterval(7200),
+                                     endedAt: start.addingTimeInterval(9900), plannedMinutes: 45,
+                                     focusedSeconds: 2700, completed: true, slips: []))
+        // Saved after a later one, as a session stopped before a relaunch can be.
+        store.record(FinishedSession(id: early, subjectID: math, startedAt: start, endedAt: start.addingTimeInterval(1800),
+                                     plannedMinutes: 45, focusedSeconds: 1800, completed: false,
+                                     slips: [SlipDraft(at: start, kind: .website, target: "reddit.com", continued: true),
+                                             SlipDraft(at: start, kind: .website, target: "x.com", continued: false, needed: true)],
+                                     pauseOffsets: [600]))
+        store.setRating(4, sessionID: early)
+        #expect(store.snapshots.map(\.id) == [early, late])
+        #expect(Array(store.dayTotals.values) == [4500])
+        try expectSameAsFullRead(store)
+
+        store.deleteSession(id: late)
+        #expect(store.snapshots.map(\.id) == [early])
+        let kept = try #require(store.snapshots.first)
+        #expect(kept.rating == 4 && kept.continuedSlips == 1 && kept.neededCount == 1 && kept.pauseOffsets == [600])
+        try expectSameAsFullRead(store)
+
+        store.deleteSession(id: early)
+        #expect(store.snapshots.isEmpty && store.dayTotals.isEmpty)
+        try expectSameAsFullRead(store)
+    }
+
+    @Test func editingTopicsLeavesTheSessionsAlone() throws {
+        let store = try makeStore(["Math"])
+        let math = try #require(store.activeSubjects.first?.id)
+        let now = Date.now
+        store.record(FinishedSession(id: UUID(), subjectID: math, startedAt: now, endedAt: now.addingTimeInterval(1800),
+                                     plannedMinutes: 45, focusedSeconds: 1800, completed: false, slips: []))
+        try expectSameAsFullRead(store)
+
+        store.rename(math, to: "Algebra")
+        store.setColor(math, .pink)
+        store.addSubject(name: "Physics")
+        #expect(store.subject(math)?.name == "Algebra" && store.subject(math)?.color == .pink)
+        #expect(store.activeSubjects.map(\.name) == ["Algebra", "Physics"])
+        try expectSameAsFullRead(store)
+
+        store.resetAll()
+        #expect(store.snapshots.isEmpty && store.subjects.isEmpty && store.dayTotals.isEmpty)
+    }
+
+    /// What the lists hold after a change must be what reading the store again gives.
+    private func expectSameAsFullRead(_ store: HistoryStore) throws {
+        let snapshots = store.snapshots, totals = store.dayTotals
+        store.reload()
+        #expect(store.snapshots == snapshots)
+        #expect(store.dayTotals == totals)
+    }
 }

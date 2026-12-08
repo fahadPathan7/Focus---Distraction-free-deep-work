@@ -19,10 +19,10 @@ enum SettingsTab: CaseIterable {
     var height: CGFloat {
         switch self {
         case .general: 810
-        case .goals: 600
+        case .goals: 720
         case .subjects: 460
         case .distractions: 580
-        case .data: 300
+        case .data: 490
         }
     }
 
@@ -227,7 +227,7 @@ struct GeneralSettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("Opens the Focus menu from anywhere.")
+                Text("Opens the Focus menu from anywhere, with at least two of ⌘, ⌥ and ⌃.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -244,14 +244,16 @@ struct GeneralSettingsView: View {
     }
 }
 
-/// Click, then press a key combination with ⌘, ⌥ or ⌃. Esc cancels.
+/// Click, then press a key combination with at least two of ⌘, ⌥ and ⌃. Esc cancels.
 struct ShortcutRecorder: View {
     @Binding var combo: HotKeyCombo
     @State private var isRecording = false
+    /// The last key had one modifier or none (⌘Q, ⌥F): nothing was taken, and the label asks for another.
+    @State private var needsAnotherModifier = false
     @State private var monitor: Any?
 
     var body: some View {
-        Button(isRecording ? "Type shortcut…" : combo.display) {
+        Button(isRecording ? (needsAnotherModifier ? "Use two of ⌘ ⌥ ⌃…" : "Type shortcut…") : combo.display) {
             isRecording ? stop() : startRecording()
         }
         .monospaced()
@@ -270,6 +272,8 @@ struct ShortcutRecorder: View {
                 } else if let newCombo = HotKeyCenter.combo(from: event) {
                     combo = newCombo
                     stop()
+                } else {
+                    needsAnotherModifier = true
                 }
             }
             return nil
@@ -279,6 +283,7 @@ struct ShortcutRecorder: View {
     private func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        needsAnotherModifier = false
         if isRecording { HotKeyCenter.shared.register(combo) }
         isRecording = false
     }
@@ -590,6 +595,7 @@ struct DataSettingsView: View {
     @State private var confirmation = ""
 
     var body: some View {
+        let backups = Persistence.backupsDirectory
         Form {
             Section {
                 LabeledContent("Saved sessions", value: "\(store.snapshots.count)")
@@ -599,12 +605,30 @@ struct DataSettingsView: View {
                     }
                     .handCursor()
                 }
-                Button("Export CSV…", action: export)
+                Button("Export Sessions CSV…", action: export)
+                    .handCursor()
+                Button("Export Goals CSV…", action: exportGoals)
                     .handCursor()
             } header: {
                 Text("Your data")
             } footer: {
                 Text("Everything stays on this Mac. Nothing is uploaded.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                LabeledContent("Weekly copies") {
+                    if FileManager.default.fileExists(atPath: backups.path) {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([backups]) }
+                            .handCursor()
+                    } else {
+                        Text("None yet").foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Backups")
+            } footer: {
+                Text(backupNote)
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -641,13 +665,33 @@ struct DataSettingsView: View {
         }
     }
 
+    /// Where the weekly copies are, and when the last one was made.
+    private var backupNote: String {
+        let copies = "Once a week Focus copies its history and daily goals to its Backups folder and keeps the four newest."
+        guard let newest = StoreRestore.newest(in: Persistence.backupsDirectory) else {
+            return copies + " The first comes after a week of use."
+        }
+        return copies + " The newest is from \(newest.date.formatted(.dateTime.month().day().year()))."
+            + " If the history is ever damaged, Focus offers to put it back."
+    }
+
     private func export() {
+        save(store.exportCSV(), named: "Focus sessions \(Date.now.formatted(.iso8601.year().month().day())).csv")
+    }
+
+    /// Each day with its ticked goals, for a spreadsheet.
+    private func exportGoals() {
+        save(prefs.habitBook.exportCSV(today: StudyDay.today),
+             named: "Focus goals \(Date.now.formatted(.iso8601.year().month().day())).csv")
+    }
+
+    private func save(_ text: String, named name: String) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "Focus sessions \(Date.now.formatted(.iso8601.year().month().day())).csv"
+        panel.nameFieldStringValue = name
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try store.exportCSV().write(to: url, atomically: true, encoding: .utf8)
+            try text.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             NSAlert(error: error).runModal()
         }
