@@ -306,7 +306,9 @@ struct SubjectsSettingsView: View {
                 ForEach(Array(subjects.enumerated()), id: \.element.id) { index, subject in
                     SubjectRow(subject: subject, index: index, count: subjects.count)
                 }
-                AddRow(label: "Add topic", placeholder: "e.g. Biology", text: $newName, onAdd: add)
+                AddRow(label: "Add topic", placeholder: "Add a topic", text: $newName, onAdd: add)
+                    .labelsHidden()
+                    .multilineTextAlignment(.leading)
             } header: {
                 Text("Topics")
             } footer: {
