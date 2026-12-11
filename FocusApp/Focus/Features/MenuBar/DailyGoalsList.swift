@@ -175,7 +175,7 @@ struct DailyGoalsSection: View {
     @State private var glow = false
 
     /// Standing goals shown before the list scrolls.
-    private static let visibleStandingRows = 6
+    private static let visibleStandingRows = 10
 
     var body: some View {
         TimelineView(.everyMinute) { context in

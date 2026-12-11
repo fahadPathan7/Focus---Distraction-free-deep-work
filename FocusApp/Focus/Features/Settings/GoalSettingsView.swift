@@ -13,10 +13,12 @@ struct GoalSettingsView: View {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, habit in
                     GoalEditRow(habit: habit, index: index, count: list.count)
                 }
-                AddRow(label: "Add goal", placeholder: "e.g. Read 10 pages", text: $newName) {
+                AddRow(label: "Add goal", placeholder: "Add a goal", text: $newName) {
                     prefs.habitBook.add(newName, on: StudyDay.today)
                     newName = ""
                 }
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
             } header: {
                 Text("Daily goals")
             } footer: {
