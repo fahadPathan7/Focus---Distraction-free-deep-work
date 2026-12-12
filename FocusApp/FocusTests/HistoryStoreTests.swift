@@ -63,6 +63,70 @@ struct HistoryStoreTests {
         #expect(store.snapshots.first?.pauseOffsets == [])
     }
 
+    @Test func version2StoreMigratesWithExistingTopicsAndPauses() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Focus.store")
+        let subjectID = UUID()
+        do {
+            let schema = Schema(versionedSchema: FocusSchemaV2.self)
+            let old = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let subject = FocusSchemaV2.StudySubject(id: subjectID, name: "Academic", colorName: "blue", sortIndex: 0)
+            let session = FocusSchemaV2.FocusSession(id: UUID(), subject: subject, startedAt: .now, endedAt: .now,
+                                                    plannedMinutes: 45, focusedSeconds: 2700, completed: true, rating: 4)
+            session.pauseData = try JSONEncoder().encode([600.0])
+            old.mainContext.insert(session)
+            try old.mainContext.save()
+        }
+        let migrated = try Persistence.makeContainer(url: url)
+        let store = HistoryStore(context: migrated.mainContext)
+        let saved = try #require(store.snapshots.first)
+        #expect(saved.subjectID == subjectID)
+        #expect(saved.rating == 4)
+        #expect(saved.pauseOffsets == [600])
+        #expect(saved.topicChanges.isEmpty)
+    }
+
+    @Test func preservesPriorTopicSegmentsUntilCorrected() throws {
+        let store = try makeStore(["Academic", "Cloud"])
+        let academic = try #require(store.activeSubjects.first?.id)
+        let cloud = try #require(store.activeSubjects.last?.id)
+        let id = UUID()
+        let start = Date.now
+        store.record(FinishedSession(id: id, subjectID: academic, startedAt: start, endedAt: start.addingTimeInterval(3000),
+                                     plannedMinutes: 45, focusedSeconds: 2700, completed: true,
+                                     slips: [SlipDraft(at: start, kind: .website, target: "test.example", continued: true)],
+                                     pauseOffsets: [600], topicChanges: [TopicChange(offset: 1200, subjectID: cloud)]))
+        store.setRating(4, sessionID: id)
+        let before = try #require(store.snapshots.first)
+        store.reload()
+        let after = try #require(store.snapshots.first)
+        #expect(after == before)
+        let calculator = StatsCalculator(calendar: .current, goalSeconds: 2700)
+        let day = StudyDay.of(start)
+        let stats = try #require(calculator.dayMap([after])[day])
+        #expect(stats.bySubject == [academic: 1200, cloud: 1500])
+        #expect(stats.focusSeconds == 2700 && stats.sessionCount == 1 && stats.completedCount == 1)
+        store.remove(cloud)
+        #expect(store.subject(cloud)?.isArchived == true)
+        let corrected = store.correctTopic(sessionID: id, expectedTopics: after.topics, segment: 0, subjectID: cloud)
+        #expect(corrected)
+        try expectSameAsFullRead(store)
+        #expect(store.snapshots.first?.subjectID == cloud)
+        #expect(store.snapshots.first?.topicChanges.isEmpty == true)
+        let stale = store.correctTopic(sessionID: id, expectedTopics: after.topics, segment: 0, subjectID: academic)
+        #expect(!stale)
+        let correctedSession = try #require(store.snapshots.first)
+        let correctedStats = try #require(calculator.dayMap([correctedSession])[day])
+        #expect(correctedStats.bySubject == [cloud: 2700])
+        #expect(correctedStats.score == stats.score)
+        #expect(correctedSession.rating == before.rating)
+        #expect(correctedSession.pauseOffsets == before.pauseOffsets)
+        #expect(correctedSession.continuedSlips == 1)
+        #expect(store.focusSeconds(onDay: day) == 2700)
+    }
+
     @Test func changesMadeInPlaceMatchAFullRead() throws {
         let store = try makeStore(["Math"])
         let math = try #require(store.activeSubjects.first?.id)

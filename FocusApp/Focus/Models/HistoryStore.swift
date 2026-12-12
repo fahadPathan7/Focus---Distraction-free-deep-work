@@ -128,6 +128,7 @@ final class HistoryStore: SessionRecorder {
                                    endedAt: s.endedAt, plannedMinutes: s.plannedMinutes,
                                    focusedSeconds: s.focusedSeconds, completed: s.completed)
         if !s.pauseOffsets.isEmpty { session.pauseData = try? JSONEncoder().encode(s.pauseOffsets) }
+        if !s.topicChanges.isEmpty { session.topicData = try? JSONEncoder().encode(s.topicChanges) }
         context.insert(session)
         for slip in s.slips {
             let event = SlipEvent(id: slip.id, at: slip.at,
@@ -158,6 +159,28 @@ final class HistoryStore: SessionRecorder {
             snapshots[index] = session.snapshot
             revision += 1
         }
+    }
+
+    func correctTopic(sessionID: UUID, expectedTopics: TopicTimeline, segment: Int, subjectID: UUID) -> Bool {
+        guard let session = sessionModel(sessionID), let subject = subjectModel(subjectID),
+              let index = snapshots.firstIndex(where: { $0.id == sessionID }) else { return false }
+        var topics = session.snapshot.topics
+        guard topics == expectedTopics,
+              topics.correct(segment: segment, subjectID: subjectID),
+              let data = try? JSONEncoder().encode(topics.changes) else { return false }
+
+        if topics.initialSubjectID == subjectID { session.subject = subject }
+        session.topicData = topics.changes.isEmpty ? nil : data
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            Log.data.error("Topic correction failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        snapshots[index] = session.snapshot
+        revision += 1
+        return true
     }
 
     // MARK: - Subjects
@@ -205,7 +228,7 @@ final class HistoryStore: SessionRecorder {
     /// Deletes a subject that has no sessions yet; otherwise archives it to keep its history.
     func remove(_ id: UUID) {
         guard let model = subjectModel(id) else { return }
-        if model.sessions.isEmpty {
+        if model.sessions.isEmpty && !snapshots.contains(where: { $0.topicChanges.contains { $0.subjectID == id } }) {
             context.delete(model)
         } else {
             model.isArchived = true
@@ -228,17 +251,32 @@ final class HistoryStore: SessionRecorder {
     func exportCSV() -> String {
         let date = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
         let time = Date.ISO8601FormatStyle(timeZone: .current).time(includingFractionalSeconds: false)
-        var lines = ["date,start,end,topic,planned_min,focused_min,completed,rating,slips,pauses"]
+        var lines = ["date,start,end,topic,planned_min,focused_min,completed,rating,slips,pauses,topic_breakdown"]
         for s in snapshots {
-            let name = subjectName(s.subjectID).replacingOccurrences(of: "\"", with: "\"\"")
+            let topics = s.topics
+            let breakdown = topics.subjectIDs.enumerated().map { index, id in
+                let span = topics.bounds(for: index, focused: s.focusedSeconds)
+                let minutes = (span.upperBound - span.lowerBound) / 60
+                return "\(subjectName(id)) (\(String(format: "%.2f", minutes)) min)"
+            }.joined(separator: " → ")
+            let name = csvField(topicNames(topics))
+
             lines.append([
                 s.startedAt.formatted(date), s.startedAt.formatted(time), s.endedAt.formatted(time),
-                "\"\(name)\"", "\(s.plannedMinutes)", String(format: "%.1f", s.focusedSeconds / 60),
+                name, "\(s.plannedMinutes)", String(format: "%.1f", s.focusedSeconds / 60),
                 s.completed ? "yes" : "no", s.rating.map(String.init) ?? "", "\(s.continuedSlips)",
-                "\(s.pauseOffsets.count)",
+                "\(s.pauseOffsets.count)", csvField(breakdown),
             ].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    func topicNames(_ topics: TopicTimeline) -> String {
+        topics.subjectIDs.map(subjectName).joined(separator: " → ")
+    }
+
+    private func csvField(_ text: String) -> String {
+        "\"\(text.replacingOccurrences(of: "\"", with: "\"\""))\""
     }
 
     func resetAll() {

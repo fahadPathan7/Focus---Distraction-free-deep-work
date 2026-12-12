@@ -15,7 +15,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 function loadBackground({ token = "", app = async () => ({ ok: true, json: async () => SESSION }) } = {}) {
   const state = {
     now: 1_000_000, requests: [], recent: [], tabs: {},
-    activated: [], focused: [], created: [],
+    activated: [], focused: [], created: [], titles: [], icons: [],
     onMessage: null, onActivated: null, onRemoved: null,
   };
   // Objects the scripts make belong to another realm, so they are copied before the tests compare them.
@@ -30,7 +30,7 @@ function loadBackground({ token = "", app = async () => ({ ok: true, json: async
         onStartup: { addListener() {} },
         onInstalled: { addListener() {} },
       },
-      action: { setIcon() {}, setTitle() {} },
+      action: { setIcon(icon) { state.icons.push(icon); }, setTitle({ title }) { state.titles.push(title); } },
       tabs: {
         onActivated: { addListener(listener) { state.onActivated = listener; } },
         onRemoved: { addListener(listener) { state.onRemoved = listener; } },
@@ -50,7 +50,7 @@ function loadBackground({ token = "", app = async () => ({ ok: true, json: async
       return app(url, options);
     },
     Date: { now: () => state.now },
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, AbortSignal,
   };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(extension, "background.js"), "utf8"), context);
@@ -138,4 +138,44 @@ test("remembers the tabs you leave, newest first, and forgets closed ones", asyn
   state.onRemoved(2);
   await settle();
   assert.deepEqual(state.recent, [3, 1]);
+});
+
+test("topic changes refresh only the tooltip during a session", async () => {
+  let subject = "Math";
+  const { send, state } = loadBackground({
+    app: async () => ({ ok: true, json: async () => ({ ...SESSION, subject }) }),
+  });
+  await send({ type: "status" });
+  subject = "Physics";
+  await send({ type: "status", force: true });
+  await send({ type: "status", force: true });
+  assert.deepEqual(state.titles, ["Focus session · Math", "Focus session · Physics"]);
+  assert.equal(state.icons.length, 1);
+});
+
+test("stalled status and slip requests time out and later requests recover", { timeout: 5000 }, async () => {
+  let stalled = true;
+  const { send, state } = loadBackground({
+    app: async (_url, { signal }) => {
+      if (!stalled) return { ok: true, json: async () => SESSION };
+      return new Promise((resolve, reject) => {
+        const fallback = setTimeout(() => resolve({ ok: true, json: async () => SESSION }), 4000);
+        signal.addEventListener("abort", () => {
+          clearTimeout(fallback);
+          reject(signal.reason);
+        }, { once: true });
+      });
+    },
+  });
+  const [first, second, slip] = await Promise.all([
+    send({ type: "status" }), send({ type: "status" }), send({ type: "slip", slip: SLIP }),
+  ]);
+  assert.equal(first, null);
+  assert.equal(second, null);
+  assert.equal(slip.ok, false);
+  assert.equal(state.requests.length, 2);
+  stalled = false;
+  state.now += 5000;
+  assert.equal(await send({ type: "status" }), SESSION);
+  assert.equal((await send({ type: "slip", slip: SLIP })).ok, true);
 });

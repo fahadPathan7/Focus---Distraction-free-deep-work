@@ -6,6 +6,117 @@ import Testing
 struct SessionEngineTests {
     let subject = UUID()
 
+    @Test func longPauseRestoresPausedWithoutCountingDowntime() throws {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(420)
+        h.engine.pause()
+        h.clock.advance(7200)
+        let reopened = SessionEngine(clock: h.clock, recorder: h.recorder, notifier: h.notifier,
+                                     stateStore: h.store, autoTick: false)
+        let info = try #require(reopened.restorePersistedState())
+        #expect(info.isPaused)
+        #expect(info.focusedSeconds == 420)
+        reopened.resolveRecovery(resume: true)
+        #expect(reopened.focusRun?.isPaused == true)
+        #expect(reopened.nextTickDate(at: h.clock.now) == nil)
+        reopened.resume()
+        #expect(reopened.focusRun?.remaining(at: h.clock.now) == 1080)
+    }
+
+    @Test func earlyStopRatingSurvivesRelaunchAfterUndoExpires() throws {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(360)
+        h.engine.stop()
+        #expect(h.store.state?.pendingRating == nil)
+        h.clock.advance(SessionEngine.undoWindow)
+        h.engine.tick()
+        let pending = try #require(h.engine.pendingRating)
+        let reopened = SessionEngine(clock: h.clock, recorder: h.recorder, notifier: h.notifier,
+                                     stateStore: h.store, autoTick: false)
+        #expect(reopened.restorePersistedState() == nil)
+        #expect(reopened.pendingRating == pending)
+        reopened.rate(4)
+        #expect(h.recorder.ratings[pending.sessionID] == 4)
+        #expect(h.store.state == nil)
+    }
+
+    @Test func schedulesOnlyVisibleCountdownChangesAndUndoExpiry() {
+        let h = EngineHarness(breakMinutes: 5)
+        let start = h.clock.now
+        #expect(h.engine.nextTickDate(at: start) == nil)
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        #expect(h.engine.nextTickDate(at: start) == start.addingTimeInterval(1))
+        h.clock.advance(2.75)
+        #expect(h.engine.nextTickDate(at: h.clock.now) == start.addingTimeInterval(3))
+        h.engine.pause()
+        let saved = h.store.state?.savedAt
+        h.clock.advance(90)
+        h.engine.tick()
+        #expect(h.engine.nextTickDate(at: h.clock.now) == nil)
+        #expect(h.store.state?.savedAt == saved)
+        h.engine.resume()
+        #expect(h.engine.nextTickDate(at: h.clock.now) == h.clock.now.addingTimeInterval(0.25))
+        h.engine.stop()
+        #expect(h.engine.nextTickDate(at: h.clock.now) == h.clock.now.addingTimeInterval(5))
+        h.clock.advance(5)
+        h.engine.tick()
+        #expect(h.engine.undo == nil)
+        #expect(h.engine.nextTickDate(at: h.clock.now) == nil)
+    }
+
+    @Test func delayedTickKeepsOriginalBreakDeadlineAndRefreshesOnce() {
+        let h = EngineHarness(breakMinutes: 5)
+        let start = h.clock.now
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        var refreshes = 0
+        h.engine.onTick = { refreshes += 1 }
+        h.clock.advance(1500.75)
+        h.engine.tick()
+        #expect(refreshes == 1)
+        #expect(h.engine.nextTickDate(at: h.clock.now) == start.addingTimeInterval(1501))
+        h.clock.advance(299.25)
+        h.engine.tick()
+        #expect(refreshes == 2)
+        #expect(h.engine.phase == .idle)
+        #expect(h.engine.nextTickDate(at: h.clock.now) == nil)
+    }
+
+    @Test func correctsTopicWithoutRestartingTheTimerAndPersistsAcrossRecovery() throws {
+        let h = EngineHarness()
+        let cloud = UUID()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        h.clock.advance(15 * 60)
+        h.engine.pause()
+        h.clock.advance(5 * 60)
+        h.engine.resume()
+        h.clock.advance(10 * 60)
+        let before = try #require(h.engine.focusRun)
+        let changed = h.engine.correctTopic(sessionID: before.sessionID, expectedTopics: before.topics,
+                                           segment: 0, subjectID: cloud)
+        #expect(changed)
+        let after = try #require(h.engine.focusRun)
+        #expect(after.currentSubjectID == cloud)
+        #expect(after.endsAt == before.endsAt)
+        #expect(after.focused(at: h.clock.now) == 25 * 60)
+        let data = try JSONEncoder().encode(try #require(h.store.state))
+        h.store.state = try JSONDecoder().decode(PersistedEngineState.self, from: data)
+        let reopened = SessionEngine(clock: h.clock, recorder: h.recorder, notifier: h.notifier,
+                                     stateStore: h.store, autoTick: false)
+        #expect(reopened.restorePersistedState()?.subjectID == cloud)
+        reopened.resolveRecovery(resume: true)
+        h.clock.advance(20 * 60)
+        reopened.tick()
+        let saved = try #require(h.recorder.recorded.first)
+        #expect(h.recorder.recorded.count == 1)
+        #expect(saved.subjectID == cloud)
+        #expect(saved.topicChanges.isEmpty)
+        #expect(saved.pauseOffsets == [15 * 60])
+        #expect(saved.focusedSeconds == 45 * 60)
+        #expect(saved.completed)
+    }
+
     @Test func startSchedulesEndAndCounts() {
         let h = EngineHarness()
         h.engine.startFocus(subjectID: subject, minutes: 45)

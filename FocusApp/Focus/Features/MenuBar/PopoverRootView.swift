@@ -71,6 +71,14 @@ struct PopoverFooter: View {
     }
 }
 
+/// Observe inside this small view so a tick does not rebuild the topic picker or controls.
+struct CountdownContent<Content: View>: View {
+    @Environment(PopoverClock.self) private var clock
+    @ViewBuilder var content: (Date) -> Content
+
+    var body: some View { content(clock.date) }
+}
+
 /// Today's progress toward the daily goal, plus the streak.
 struct TodaySummaryRow: View {
     @Environment(HistoryStore.self) private var store
@@ -79,41 +87,48 @@ struct TodaySummaryRow: View {
     @State private var glow = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let day = StudyDay.of(context.date)
-            // A session running across 4 AM still belongs to the day it started in.
-            let running = engine.focusRun.flatMap { StudyDay.of($0.startedAt) == day ? $0.focused(at: context.date) : nil }
-            let focus = store.focusSeconds(onDay: day) + (running ?? 0)
-            let goal = prefs.targetSeconds(on: day)
-            let reached = goal > 0 && focus >= goal
-            HStack(spacing: Spacing.m) {
-                ProgressRing(progress: goal > 0 ? focus / goal : 0, lineWidth: 4)
-                    .frame(width: 30, height: 30)
-                    .shadow(color: Color.focusTint.opacity(glow ? 0.7 : 0), radius: glow ? 8 : 0)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Spacing.s) {
-                        Text(reached ? "Daily target met"
-                             : prefs.goalHistory.isRest(day) ? "Today · rest day"
-                             : prefs.goalHistory.isOverridden(day) ? "Today · target changed" : "Today")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        StreakBadge(days: streak(at: context.date).current)
-                    }
-                    // What you did stands out; the target is lighter and says what it is.
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                        Text(Fmt.duration(focus)).font(.callout.weight(.semibold))
-                        Text("of \(Fmt.duration(goal)) target").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
+        if engine.isActivelyFocusing {
+            CountdownContent { summary(at: $0) }
+        } else {
+            // Only the study-day boundary can change the totals as time passes.
+            TimelineView(.everyMinute) { summary(at: $0.date) }
+        }
+    }
+
+    private func summary(at date: Date) -> some View {
+        let day = StudyDay.of(date)
+        // A session running across 4 AM still belongs to the day it started in.
+        let running = engine.focusRun.flatMap { StudyDay.of($0.startedAt) == day ? $0.focused(at: date) : nil }
+        let focus = store.focusSeconds(onDay: day) + (running ?? 0)
+        let goal = prefs.targetSeconds(on: day)
+        let reached = goal > 0 && focus >= goal
+        return HStack(spacing: Spacing.m) {
+            ProgressRing(progress: goal > 0 ? focus / goal : 0, lineWidth: 4)
+                .frame(width: 30, height: 30)
+                .shadow(color: Color.focusTint.opacity(glow ? 0.7 : 0), radius: glow ? 8 : 0)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Spacing.s) {
+                    Text(reached ? "Daily target met"
+                         : prefs.goalHistory.isRest(day) ? "Today · rest day"
+                         : prefs.goalHistory.isOverridden(day) ? "Today · target changed" : "Today")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    StreakBadge(days: streak(at: date).current)
                 }
-                Spacer()
-                TodayTargetStepper()
+                // What you did stands out; the target is lighter and says what it is.
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                    Text(Fmt.duration(focus)).font(.callout.weight(.semibold))
+                    Text("of \(Fmt.duration(goal)) target").font(.caption).foregroundStyle(.secondary)
+                }
+                .monospacedDigit()
+                .contentTransition(.numericText())
             }
-            .accessibilityElement(children: .contain)
-            .onChange(of: reached, initial: true) { _, isReached in
-                celebrateIfNeeded(isReached, day: day)
-            }
+            Spacer()
+            TodayTargetStepper()
+        }
+        .accessibilityElement(children: .contain)
+        .onChange(of: reached, initial: true) { _, isReached in
+            celebrateIfNeeded(isReached, day: day)
         }
     }
 

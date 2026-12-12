@@ -5,13 +5,16 @@ import SwiftUI
 final class BreakOverPanelController {
     private var panel: FloatingPanel?
 
-    func show(subjectName: String, color: Color, minutes: Int, breakMinutes: Int,
+    func show(store: HistoryStore, subjectID: UUID, minutes: Int, breakMinutes: Int,
               focusOptions: [Int], breakOptions: [Int], below other: NSWindow?,
-              onStart: @escaping (_ minutes: Int, _ breakMinutes: Int) -> Void) {
+              onStart: @escaping (_ topic: UUID, _ minutes: Int, _ breakMinutes: Int) -> Void) {
         panel?.orderOut(nil)
-        let view = BreakOverView(subjectName: subjectName, color: color, focusOptions: focusOptions,
+        let view = BreakOverView(store: store, subjectID: subjectID, focusOptions: focusOptions,
                                  breakOptions: breakOptions, minutes: minutes, breakMinutes: breakMinutes,
-                                 onStart: { [weak self] minutes, rest in self?.dismiss(); onStart(minutes, rest) },
+                                 onStart: { [weak self] topic, minutes, rest in
+                                     self?.dismiss()
+                                     onStart(topic, minutes, rest)
+                                 },
                                  onLater: { [weak self] in self?.dismiss() })
         let panel = FloatingPanel(rootView: view)
         self.panel = panel
@@ -26,24 +29,24 @@ final class BreakOverPanelController {
 }
 
 struct BreakOverView: View {
-    var subjectName: String
-    var color: Color
+    var store: HistoryStore
     var focusOptions: [Int]
     var breakOptions: [Int]
-    var onStart: (_ minutes: Int, _ breakMinutes: Int) -> Void
+    var onStart: (_ topic: UUID, _ minutes: Int, _ breakMinutes: Int) -> Void
     var onLater: () -> Void
 
     /// Both start as what you just used, so Return repeats the last session.
+    @State private var topic: UUID?
     @State private var length: LengthSelection
     @State private var rest: LengthSelection
     private let lastMinutes: Int
     private let lastBreak: Int
 
-    init(subjectName: String, color: Color, focusOptions: [Int], breakOptions: [Int],
+    init(store: HistoryStore, subjectID: UUID, focusOptions: [Int], breakOptions: [Int],
          minutes: Int, breakMinutes: Int,
-         onStart: @escaping (Int, Int) -> Void, onLater: @escaping () -> Void) {
-        self.subjectName = subjectName
-        self.color = color
+         onStart: @escaping (UUID, Int, Int) -> Void, onLater: @escaping () -> Void) {
+        self.store = store
+        _topic = State(initialValue: subjectID)
         // A custom length used last time gets its own button.
         self.focusOptions = Preferences.menuOptions(focusOptions + [minutes])
         self.breakOptions = breakMinutes == Preferences.noBreak
@@ -56,6 +59,7 @@ struct BreakOverView: View {
         _rest = State(initialValue: .preset(breakMinutes))
     }
 
+    private var selectedTopic: UUID? { store.nextSubjectID(preferring: topic) }
     private var minutes: Int { if case .preset(let value) = length { value } else { lastMinutes } }
     private var breakMinutes: Int { if case .preset(let value) = rest { value } else { lastBreak } }
 
@@ -86,15 +90,8 @@ struct BreakOverView: View {
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 6) {
-                SubjectDot(color: color)
-                Text(subjectName)
-                    .lineLimit(1)
-            }
-            .font(.callout.weight(.medium))
-            .padding(.horizontal, Spacing.m)
-            .padding(.vertical, 6)
-            .background(Color.primary.opacity(0.06), in: Capsule())
+            TopicMenu(title: "Next topic", subjects: store.activeSubjects,
+                      selection: Binding(get: { selectedTopic }, set: { topic = $0 }))
 
             row("Length") {
                 LengthPicker(selection: $length, presets: focusOptions, showsCustom: false)
@@ -112,9 +109,15 @@ struct BreakOverView: View {
                 .help("Close (Esc)")
                 .handCursor()
 
-                Button { onStart(minutes, breakMinutes) } label: {
-                    Text("Start Focus").frame(maxWidth: .infinity)
+                Button {
+                    if let selectedTopic { onStart(selectedTopic, minutes, breakMinutes) }
+                } label: {
+                    Text("Start \(selectedTopic.map(store.subjectName) ?? "Focus")")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity)
                 }
+                .disabled(selectedTopic == nil)
                 .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
                 .help("Start a \(minutes)-minute session (Return)")

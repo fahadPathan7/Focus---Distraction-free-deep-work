@@ -124,6 +124,7 @@ private struct TargetFlag: View {
 
 private struct SessionRow: View {
     @Environment(HistoryStore.self) private var store
+    @State private var editing = false
     var session: SessionSnapshot
 
     var body: some View {
@@ -133,8 +134,32 @@ private struct SessionRow: View {
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 150, alignment: .leading)
-            SubjectDot(color: legend.color)
-            Text(legend.name).lineLimit(1)
+            Button {
+                editing.toggle()
+            } label: {
+                HStack(spacing: Spacing.s) {
+                    SubjectDot(color: legend.color)
+                    Text(store.topicNames(session.topics)).lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            .handCursor()
+            .help("Edit session topics")
+            .accessibilityLabel("Edit session topics, \(store.topicNames(session.topics))")
+            .popover(isPresented: $editing) {
+                TopicEditForm(topics: session.topics, focused: session.focusedSeconds,
+                              onCancel: { editing = false }) { segment, subject in
+                    let saved = store.correctTopic(sessionID: session.id, expectedTopics: session.topics,
+                                                  segment: segment, subjectID: subject)
+                    if saved { editing = false }
+                    return saved
+                }
+                .padding(Spacing.l)
+                .frame(width: 320)
+            }
             if session.neededCount > 0 {
                 Text("\(session.neededCount) needed for study")
                     .font(.caption2)
@@ -166,7 +191,7 @@ private struct SessionRow: View {
                 .frame(width: 60, alignment: .trailing)
         }
         .padding(.vertical, Spacing.s)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -4,6 +4,41 @@ nonisolated enum SlipKind: String, Codable, Sendable {
     case app, website, youtubeShorts
 }
 
+/// A topic starts at an offset measured in focused time, excluding pauses.
+nonisolated struct TopicChange: Codable, Hashable, Sendable {
+    var offset: Double
+    var subjectID: UUID
+}
+
+nonisolated struct TopicTimeline: Equatable, Sendable {
+    var initialSubjectID: UUID?
+    var changes: [TopicChange]
+
+    var latestSubjectID: UUID? { changes.last?.subjectID ?? initialSubjectID }
+    var subjectIDs: [UUID?] { [initialSubjectID] + changes.map { Optional($0.subjectID) } }
+
+    func bounds(for segment: Int, focused: Double) -> Range<Double> {
+        let start = segment == 0 ? 0 : changes[segment - 1].offset
+        let end = segment == changes.count ? focused : changes[segment].offset
+        return start..<max(start, end)
+    }
+
+    /// Relabels a whole session or one of its previously saved topic segments.
+    mutating func correct(segment: Int, subjectID: UUID) -> Bool {
+        guard subjectIDs.indices.contains(segment), subjectIDs[segment] != subjectID else { return false }
+        if segment == 0 { initialSubjectID = subjectID }
+        else { changes[segment - 1].subjectID = subjectID }
+
+        // After a correction two neighboring intervals can have the same topic.
+        var previous = initialSubjectID
+        changes = changes.filter { change in
+            defer { previous = change.subjectID }
+            return change.subjectID != previous
+        }
+        return true
+    }
+}
+
 nonisolated struct SlipDraft: Codable, Equatable, Sendable {
     var id = UUID()
     var at: Date
@@ -29,6 +64,9 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     // Optional so a session saved by an earlier version still loads.
     var pausedAt: Date?
     var pauseOffsets: [Double]?
+    var topicChanges: [TopicChange]?
+    var topics: TopicTimeline { TopicTimeline(initialSubjectID: subjectID, changes: topicChanges ?? []) }
+    var currentSubjectID: UUID { topics.latestSubjectID ?? subjectID }
     /// Pauses shorter than this don't break concentration (misclicks, a sip of water).
     static let pauseAllowance: TimeInterval = 60
 
@@ -63,7 +101,8 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     func finished(endedAt: Date, focused: Double, completed: Bool) -> FinishedSession {
         FinishedSession(id: sessionID, subjectID: subjectID, startedAt: startedAt, endedAt: endedAt,
                         plannedMinutes: plannedMinutes, focusedSeconds: focused,
-                        completed: completed, slips: slips, pauseOffsets: pauseOffsets ?? [])
+                        completed: completed, slips: slips, pauseOffsets: pauseOffsets ?? [],
+                        topicChanges: topics.changes.filter { $0.offset < focused })
     }
 }
 
@@ -116,6 +155,7 @@ nonisolated struct FinishedSession: Equatable, Sendable {
     var completed: Bool
     var slips: [SlipDraft]
     var pauseOffsets: [Double] = []
+    var topicChanges: [TopicChange] = []
 }
 
 nonisolated struct PersistedEngineState: Codable, Equatable, Sendable {
@@ -128,7 +168,8 @@ nonisolated struct RecoveryInfo: Equatable, Sendable {
     var subjectID: UUID
     var focusedSeconds: Double
     var plannedSeconds: Double
-    /// When the app last saved, i.e. roughly when it stopped running.
+    var isPaused: Bool
+    /// Paused runs have no periodic checkpoints, so this cannot estimate downtime for them.
     var savedAt: Date
 }
 

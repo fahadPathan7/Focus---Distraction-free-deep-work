@@ -1,11 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// The engine already wakes at each countdown boundary. Only publish ticks while visible.
+@Observable
+final class PopoverClock {
+    var date = Date()
+}
+
 /// Hosts the SwiftUI popover under the menu bar item.
 final class PopoverController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
 
-    init<Content: View>(rootView: Content) {
+    private let clock: PopoverClock
+
+    init<Content: View>(rootView: Content, clock: PopoverClock) {
+        self.clock = clock
         super.init()
         let host = NSHostingController(rootView: rootView)
         host.sizingOptions = [.preferredContentSize]
@@ -23,6 +32,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
 
     func show(relativeTo button: NSStatusBarButton) {
         guard !popover.isShown else { return }
+        clock.date = Date()
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()

@@ -6,6 +6,8 @@ import SwiftUI
 final class WindowCoordinator: NSObject, NSWindowDelegate {
     private unowned let environment: AppEnvironment
     private var statsWindow: NSWindow?
+    private var statsModel: StatsModel?
+    private var lastStats: (section: StatsSection, anchor: Date, tab: RecordsTab)?
     private var settingsWindow: NSWindow?
     private var settingsTabs: NSTabViewController?
     private var onboardingWindow: NSWindow?
@@ -18,22 +20,30 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     static let statsSize = NSSize(width: 980, height: 700)
 
-    func showStats(section: StatsSection = .today) {
-        if statsWindow == nil {
+    func showStats(section: StatsSection? = nil) {
+        if statsModel == nil {
             let size = Self.statsSize
             // No SwiftUI frame here: under the toolbar it would be added to the safe area and push the
             // bottom of every page out of the window. The window's size alone fixes the layout.
-            let host = NSHostingController(rootView: environment.inject(StatsView(initialSection: section)))
+            let model = StatsModel()
+            model.section = section ?? lastStats?.section ?? .today
+            if section == nil, let lastStats {
+                model.anchor = lastStats.anchor
+                model.recordsTab = lastStats.tab
+            }
+            statsModel = model
+            let host = NSHostingController(rootView: environment.inject(StatsView(model: model)))
             host.sizingOptions = [] // Fixed size: switching sections must not resize the window.
             host.sceneBridgingOptions = [.toolbars, .title]
-            let window = NSWindow(contentViewController: host)
+            let window = statsWindow ?? NSWindow(contentViewController: host)
+            if statsWindow != nil { window.contentViewController = host }
             window.title = "Focus Stats"
             window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
             window.toolbarStyle = .unified
             window.setContentSize(size)
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.center()
+            if statsWindow == nil { window.center() }
             statsWindow = window
         }
         present(statsWindow)
@@ -50,7 +60,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     // MARK: - Settings
 
     func showSettings(tab: SettingsTab) {
-        if settingsWindow == nil {
+        if settingsTabs == nil {
             let tabs = SettingsTabViewController()
             tabs.tabStyle = .toolbar
             tabs.transitionOptions = [.crossfade, .allowUserInteraction]
@@ -64,7 +74,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                 tabItem.image = NSImage(systemSymbolName: item.systemImage, accessibilityDescription: item.title)
                 tabs.addTabViewItem(tabItem)
             }
-            let window = NSWindow(contentViewController: tabs)
+            let window = settingsWindow ?? NSWindow(contentViewController: tabs)
+            let firstOpen = settingsWindow == nil
+            if !firstOpen { window.contentViewController = tabs }
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -72,7 +84,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             settingsWindow = window
             tabs.selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: tab) ?? 0
             tabs.fitWindow(animated: false)
-            window.center()
+            if firstOpen { window.center() }
         } else {
             settingsTabs?.selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: tab) ?? 0
         }
@@ -111,10 +123,23 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if (notification.object as? NSWindow) === onboardingWindow {
+        guard let window = notification.object as? NSWindow else { return }
+        // Keep navigation and placement without retaining closed SwiftUI view trees.
+        if window === statsWindow {
+            if let model = statsModel { lastStats = (model.section, model.anchor, model.recordsTab) }
+            statsModel = nil
+        } else if window === settingsWindow {
+            settingsTabs = nil
+        } else if window === onboardingWindow {
+            onboardingWindow = nil
             environment.prefs.hasCompletedOnboarding = true
         }
-        DispatchQueue.main.async { [weak self] in
+        // AppKit can keep a closed window alive. Detach its hosting controller after close.
+        DispatchQueue.main.async { [weak self, weak window] in
+            if let window, !window.isVisible {
+                window.contentViewController = nil
+                window.contentView = nil
+            }
             guard let self else { return }
             let anyOpen = [self.statsWindow, self.settingsWindow, self.onboardingWindow]
                 .contains { $0?.isVisible == true }

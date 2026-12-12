@@ -3,6 +3,7 @@
 
 const API = "http://127.0.0.1:47823";
 const CACHE_MS = 3000;
+const REQUEST_TIMEOUT_MS = 2000;
 
 // The app writes token.js into the installed copy of this extension. Only requests carrying that
 // token reach the app, so no other extension (or web page) can use the bridge.
@@ -13,6 +14,7 @@ let cache = { at: 0, status: null };
 // The request being made, shared by every tab that asks meanwhile.
 let inflight = null;
 let lastIconState = null;
+let lastTitle = null;
 
 async function getStatus(force = false) {
   if (inflight) return inflight;
@@ -28,7 +30,9 @@ async function getStatus(force = false) {
 async function fetchStatus() {
   let status = null;
   try {
-    const response = await fetch(`${API}/status`, { cache: "no-store", headers: AUTH });
+    const response = await fetch(`${API}/status`, {
+      cache: "no-store", headers: AUTH, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (response.ok) status = await response.json();
   } catch {
     status = null; // App not running.
@@ -42,6 +46,7 @@ async function postSlip(slip) {
   try {
     const response = await fetch(`${API}/slip`, {
       method: "POST",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: { ...AUTH, "Content-Type": "application/json" },
       body: JSON.stringify(slip),
     });
@@ -54,20 +59,19 @@ async function postSlip(slip) {
 
 function updateIcon(status) {
   const state = !status ? "offline" : status.inSession ? "active" : "idle";
-  if (state === lastIconState) return;
-  lastIconState = state;
-  const variant = state === "active" ? "active" : "idle";
-  chrome.action.setIcon({
-    path: { 16: `icons/${variant}-16.png`, 32: `icons/${variant}-32.png` },
-  });
-  chrome.action.setTitle({
-    title:
-      state === "active"
-        ? `Focus session · ${status.subject ?? ""}`
-        : state === "idle"
-          ? "Focus · not in a session"
-          : "Focus app isn't running",
-  });
+  if (state !== lastIconState) {
+    lastIconState = state;
+    const variant = state === "active" ? "active" : "idle";
+    chrome.action.setIcon({
+      path: { 16: `icons/${variant}-16.png`, 32: `icons/${variant}-32.png` },
+    });
+  }
+  const title = state === "active" ? `Focus session · ${status.subject ?? ""}`
+    : state === "idle" ? "Focus · not in a session" : "Focus app isn't running";
+  if (title !== lastTitle) {
+    lastTitle = title;
+    chrome.action.setTitle({ title });
+  }
 }
 
 // Leaving a site: switch to the tab you were on before, never walk the page's history.

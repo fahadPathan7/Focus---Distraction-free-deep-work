@@ -64,7 +64,7 @@ final class AppWatcher {
               let run = engine.focusRun else { return }
 
         let name = prefs.distractingApps.first { $0.bundleID == bundleID }?.name ?? app.localizedName ?? "This app"
-        let subtitle = "\(Int((run.remaining(at: .now) / 60).rounded(.up))) min left · \(store.subjectName(run.subjectID))"
+        let subtitle = "\(Int((run.remaining(at: .now) / 60).rounded(.up))) min left · \(store.subjectName(run.currentSubjectID))"
         panel.show(target: bundleID, appName: name, subtitle: subtitle,
                    onGoBack: { [weak self] in
                        guard let self else { return }

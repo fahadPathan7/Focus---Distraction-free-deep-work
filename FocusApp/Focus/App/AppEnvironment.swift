@@ -29,6 +29,7 @@ final class AppEnvironment {
     let launchAtLogin = LaunchAtLogin()
 
     private var statusItem: StatusItemController?
+    private let popoverClock = PopoverClock()
     private var popover: PopoverController?
     private var windows: WindowCoordinator?
     private let ratingPanel = RatingPanelController()
@@ -113,7 +114,7 @@ final class AppEnvironment {
         router.confirmQuit = { [weak self] in self?.askBeforeQuitting() }
         router.revealExtension = { [weak self] in self?.revealExtension() }
 
-        let popover = PopoverController(rootView: inject(PopoverRootView()))
+        let popover = PopoverController(rootView: inject(PopoverRootView()), clock: popoverClock)
         self.popover = popover
         let statusItem = StatusItemController(engine: engine)
         statusItem.onClick = { [weak self] in self?.togglePopover() }
@@ -122,6 +123,7 @@ final class AppEnvironment {
         engine.onTick = { [weak self] in
             guard let self else { return }
             self.statusItem?.update()
+            if self.popover?.isShown == true { self.popoverClock.date = Date() }
             // Started another way (popover, hotkey): the prompt is no longer needed.
             if engine.focusRun != nil { breakOverPanel.dismiss() }
             self.appWatcher?.sessionChanged()
@@ -215,6 +217,7 @@ final class AppEnvironment {
     func inject<V: View>(_ view: V) -> some View {
         view
             .environment(engine)
+            .environment(popoverClock)
             .environment(store)
             .environment(prefs)
             .environment(router)
@@ -295,7 +298,9 @@ final class AppEnvironment {
     private func showRating(_ pending: PendingRating) {
         let engine = engine
         let breakMinutes = engine.breakRun.map { Int(($0.duration / 60).rounded()) }
-        ratingPanel.show(pending: pending, subjectName: store.subjectName(pending.subjectID),
+        let topics = store.snapshots.first(where: { $0.id == pending.sessionID })?.topics
+        let name = topics.map(store.topicNames) ?? store.subjectName(pending.subjectID)
+        ratingPanel.show(pending: pending, subjectName: name,
                          breakMinutes: breakMinutes) { rating in
             engine.rate(rating)
         }
@@ -304,18 +309,18 @@ final class AppEnvironment {
     /// Floating "Break's over" prompt. Repeats the subject and length you just used.
     private func showBreakOver() {
         guard let subjectID = store.nextSubjectID(preferring: prefs.lastSubjectID) else { return }
-        let subject = store.subject(subjectID)
         let minutes = prefs.lastSessionMinutes
         let engine = engine
         let prefs = prefs
-        breakOverPanel.show(subjectName: subject?.name ?? "Focus", color: subject?.color.color ?? .accentColor,
+        breakOverPanel.show(store: store, subjectID: subjectID,
                             minutes: minutes, breakMinutes: prefs.lastBreakMinutes,
                             focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
-                            below: ratingPanel.visibleWindow) { minutes, breakMinutes in
+                            below: ratingPanel.visibleWindow) { topic, minutes, breakMinutes in
+            prefs.lastSubjectID = topic
             prefs.lastSessionMinutes = minutes
             prefs.lastLengthIsCustom = !prefs.focusPresets.contains(minutes)
             prefs.lastBreakMinutes = breakMinutes
-            engine.startFocus(subjectID: subjectID, minutes: minutes)
+            engine.startFocus(subjectID: topic, minutes: minutes)
         }
     }
 
@@ -339,13 +344,20 @@ final class AppEnvironment {
         alert.messageText = "You had a session in progress"
         // After a long gap (an overnight shutdown, say) the session is long over, so saving is the safe default.
         let gap = Date.now.timeIntervalSince(info.savedAt)
-        let isStale = gap > 30 * 60
+        let isStale = !info.isPaused && gap > 30 * 60
         var text = "\(store.subjectName(info.subjectID)), \(Fmt.duration(info.focusedSeconds)) of "
             + "\(Fmt.duration(info.plannedSeconds)) done."
         if isStale { text += " Focus was closed for \(Fmt.duration(gap))." }
-        alert.informativeText = text + " Resume it, or save it as incomplete?"
-        alert.addButton(withTitle: isStale ? "Save as Incomplete" : "Resume") // First button: Return.
-        alert.addButton(withTitle: isStale ? "Resume" : "Save as Incomplete")
+        if info.isPaused {
+            alert.messageText = "You had a paused session"
+            text += " Restore it paused, or save it as incomplete?"
+        } else {
+            text += " Resume it, or save it as incomplete?"
+        }
+        let restoreTitle = info.isPaused ? "Restore Paused" : "Resume"
+        alert.informativeText = text
+        alert.addButton(withTitle: isStale ? "Save as Incomplete" : restoreTitle) // First button: Return.
+        alert.addButton(withTitle: isStale ? restoreTitle : "Save as Incomplete")
         NSApp.activate()
         let response = alert.runModal()
         let firstChosen = response == .alertFirstButtonReturn
@@ -371,7 +383,7 @@ final class AppEnvironment {
                 inSession: run != nil,
                 active: engine.isActivelyFocusing,
                 remainingSeconds: run.map { Int($0.remaining(at: now).rounded(.up)) },
-                subject: run.map { store.subjectName($0.subjectID) },
+                subject: run.map { store.subjectName($0.currentSubjectID) },
                 distractingSites: prefs.distractingSites,
                 continuedTargets: run.map { Array($0.continuedTargets).sorted() } ?? []
             )

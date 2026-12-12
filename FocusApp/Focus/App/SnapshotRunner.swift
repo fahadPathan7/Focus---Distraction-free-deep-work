@@ -45,6 +45,9 @@ enum SnapshotRunner {
 
         let pending = PendingRating(sessionID: UUID(), subjectID: math, focusedSeconds: 2700, continuedSlips: 1, completed: true)
         var jobs: [Job] = [
+            Job(name: "popover-topic-choices") {
+                AnyView(env.inject(FocusingView(run: run(12.75), showsTopicChoices: true)).frame(width: 320))
+            },
             Job(name: "popover-idle", prepare: { engine.debugSet(phase: .idle) }) { AnyView(env.inject(PopoverRootView())) },
             Job(name: "popover-picked", prepare: { env.prefs.lastSessionMinutes = 30; env.prefs.lastBreakMinutes = Preferences.noBreak }) { AnyView(env.inject(PopoverRootView())) },
             Job(name: "popover-focusing", prepare: { engine.debugSet(phase: .focusing(run(12.75))) }) { AnyView(env.inject(PopoverRootView())) },
@@ -60,8 +63,8 @@ enum SnapshotRunner {
                 AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10) { _ in })
             },
             Job(name: "break-over") {
-                AnyView(BreakOverView(subjectName: "Math", color: .blue, focusOptions: [20, 30, 45, 50, 60], breakOptions: [5, 10, 15, 20, 30],
-                                      minutes: 50, breakMinutes: 10, onStart: { _, _ in }, onLater: {}))
+                AnyView(BreakOverView(store: env.store, subjectID: math, focusOptions: [20, 30, 45, 50, 60], breakOptions: [5, 10, 15, 20, 30],
+                                      minutes: 50, breakMinutes: 10, onStart: { _, _, _ in }, onLater: {}))
             },
             Job(name: "warning") {
                 AnyView(WarningView(appName: "WhatsApp", subtitle: "32 min left · Math", onGoBack: {}, onContinue: {}, onPurpose: {}))

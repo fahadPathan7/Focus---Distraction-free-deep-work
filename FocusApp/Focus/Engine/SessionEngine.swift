@@ -72,6 +72,20 @@ final class SessionEngine {
         changed()
     }
 
+    func correctTopic(sessionID: UUID, expectedTopics: TopicTimeline, segment: Int, subjectID: UUID) -> Bool {
+        guard var run = focusRun, run.sessionID == sessionID, run.topics == expectedTopics,
+              run.focused(at: clock.now) < run.plannedSeconds else { return false }
+        var topics = run.topics
+        guard topics.correct(segment: segment, subjectID: subjectID),
+              let initial = topics.initialSubjectID else { return false }
+        run.subjectID = initial
+        run.topicChanges = topics.changes
+        phase = .focusing(run)
+        if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
+        changed()
+        return true
+    }
+
     func pause() {
         guard var run = focusRun, !run.isPaused else { return }
         run.accumulated = run.focused(at: clock.now)
@@ -165,18 +179,22 @@ final class SessionEngine {
 
         switch phase {
         case .focusing(let run):
-            if !run.isPaused, run.remaining(at: now) <= 0 { completeFocus(run, now: now) }
+            if !run.isPaused, run.remaining(at: now) <= 0 {
+                completeFocus(run, now: now)
+                return // changed() already refreshed the menu and scheduled the break.
+            }
         case .onBreak(let breakRun):
             if now >= breakRun.endsAt {
                 phase = .idle
                 onEvent?(.breakEnded(overdue: now.timeIntervalSince(breakRun.endsAt) > Self.overdueThreshold))
                 changed()
+                return
             }
         case .idle:
             break
         }
 
-        if focusRun != nil, now.timeIntervalSince(lastPersist) >= 15 { persistNow() }
+        if isActivelyFocusing, now.timeIntervalSince(lastPersist) >= 15 { persistNow() }
         onTick?()
         updateTimer()
     }
@@ -210,6 +228,8 @@ final class SessionEngine {
                                     continuedSlips: info.run.slips.filter(\.continued).count,
                                     completed: false)
         pendingRating = pending
+        // Undo expiry leaves the engine idle, with no upcoming checkpoint.
+        persistNow()
         onEvent?(.ratingRequested(pending))
     }
 
@@ -219,20 +239,26 @@ final class SessionEngine {
         updateTimer()
     }
 
+    /// The menu rounds remaining time up. Align the next tick to when that number
+    /// changes, even after a fractional pause, delayed callback or wake from sleep.
+    func nextTickDate(at now: Date) -> Date? {
+        if let undo { return undo.expiresAt }
+        guard let end = focusRun?.endsAt ?? breakRun?.endsAt else { return nil }
+        let seconds = end.timeIntervalSince(now)
+        return end.addingTimeInterval(-max(0, seconds.rounded(.up) - 1))
+    }
+
     private func updateTimer() {
         guard autoTick else { return }
-        let needsTimer = phase != .idle || undo != nil
-        if needsTimer, timer == nil {
-            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-            timer.tolerance = 0.1
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
-        } else if !needsTimer, let timer {
-            timer.invalidate()
-            self.timer = nil
+        timer?.invalidate()
+        timer = nil
+        guard let date = nextTickDate(at: clock.now) else { return }
+        let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
         }
+        timer.tolerance = 0.05
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     #if DEBUG
@@ -275,8 +301,8 @@ final class SessionEngine {
             // A "session complete" reminder from before the shutdown would now be wrong.
             notifier.cancelAll()
             recovering = (run, state.savedAt)
-            return RecoveryInfo(subjectID: run.subjectID, focusedSeconds: run.focused(at: state.savedAt),
-                                plannedSeconds: run.plannedSeconds, savedAt: state.savedAt)
+            return RecoveryInfo(subjectID: run.currentSubjectID, focusedSeconds: run.focused(at: state.savedAt),
+                                plannedSeconds: run.plannedSeconds, isPaused: run.isPaused, savedAt: state.savedAt)
         }
     }
 

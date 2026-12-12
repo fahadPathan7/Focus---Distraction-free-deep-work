@@ -41,7 +41,10 @@ struct IdleView: View {
             }
 
             Button(action: start) {
-                Label("Start Focus", systemImage: "play.fill")
+                Label(resolvedSubject.map { "Start Focus · \(store.subjectName($0))" } ?? "Start Focus",
+                      systemImage: "play.fill")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Spacing.xs)
@@ -100,10 +103,7 @@ struct IdleView: View {
     }
 
     private var resolvedSubject: UUID? {
-        if let last = prefs.lastSubjectID, store.activeSubjects.contains(where: { $0.id == last }) {
-            return last
-        }
-        return store.activeSubjects.first?.id
+        store.nextSubjectID(preferring: prefs.lastSubjectID)
     }
 
     private func start() {

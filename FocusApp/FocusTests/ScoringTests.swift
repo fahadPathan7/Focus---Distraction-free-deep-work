@@ -330,7 +330,7 @@ struct PopoverTests {
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
-        PopoverController(rootView: EmptyView()).popoverDidClose(Notification(name: NSPopover.didCloseNotification))
+        PopoverController(rootView: EmptyView(), clock: PopoverClock()).popoverDidClose(Notification(name: NSPopover.didCloseNotification))
 
         #expect(flag.posted)
     }

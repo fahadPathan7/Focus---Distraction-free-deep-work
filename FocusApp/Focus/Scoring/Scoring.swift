@@ -16,6 +16,8 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     var pauseOffsets: [Double] = []
     /// Times the user said "I need this" for study (not slips).
     var neededCount = 0
+    var topicChanges: [TopicChange] = []
+    var topics: TopicTimeline { TopicTimeline(initialSubjectID: subjectID, changes: topicChanges) }
 
     /// Lengths of the unbroken pieces of the session.
     var stretches: [Double] {
@@ -262,7 +264,12 @@ nonisolated struct StatsCalculator: Sendable {
             stats.completedCount += s.completed ? 1 : 0
             stats.sessions.append(s.scored)
             stats.slips += s.continuedSlips
-            stats.bySubject[s.subjectID, default: 0] += s.focusedSeconds
+            let topics = s.topics
+            for (index, topic) in topics.subjectIDs.enumerated() {
+                let span = topics.bounds(for: index, focused: s.focusedSeconds)
+                let seconds = span.upperBound - span.lowerBound
+                if seconds > 0 { stats.bySubject[topic, default: 0] += seconds }
+            }
             map[day] = stats
         }
         for (day, stats) in map {

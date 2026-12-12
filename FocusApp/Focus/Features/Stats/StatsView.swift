@@ -5,6 +5,10 @@ struct StatsView: View {
     @Environment(Preferences.self) private var prefs
     @State private var model: StatsModel
 
+    init(model: StatsModel) {
+        _model = State(initialValue: model)
+    }
+
     init(initialSection: StatsSection = .today, recordsTab: RecordsTab = .focus) {
         let model = StatsModel()
         model.section = initialSection

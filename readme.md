@@ -36,16 +36,17 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 ## 2. Requirements (decided)
 
 ### Sessions
-- When starting, the user **picks the length and the break** each time from rows of buttons in the popover: **Length** shows the five focus boxes (shortest first, duplicates once) + **Custom** (**15–90 min**); **Break** shows the five break boxes + **None** (for your last session: no break starts and no "Break's over" panel appears). **The popover remembers your last pick** (topic, length, custom length and break) as soon as you click it. "Start Next Session" and the "Break's over" panel repeat the length and break you just used.
+- When starting, the user **picks the length and the break** each time from rows of buttons in the popover: **Length** shows the five focus boxes (shortest first, duplicates once) + **Custom** (**15–90 min**); **Break** shows the five break boxes + **None** (for your last session: no break starts and no "Break's over" panel appears). **The popover remembers your last pick** (topic, length, custom length and break) as soon as you click it. Starting from a break defaults to the length and break you just used.
 - **Settings → General → Lengths:** five editable focus boxes (initially **20 / 30 / 45 / 50 / 60**) and five break boxes (initially **5 / 10 / 15 / 20 / 30**, range **5–30**). Their ▲/▼ move them in **5-minute steps**, landing on multiples of 5 (47 → 50 → 55). There is no default box. The custom-length stepper uses the same steps.
-- The user **picks a topic** before starting (from their own editable list). The last topic is preselected.
+- The user **picks a topic** from their own editable list before starting. The last topic is preselected, and the Start button shows the selected topic.
+- Choose a topic from the menu on the running timer to correct it immediately. Sessions with previously saved topic segments still show those segments.
 - **Stopping early is allowed freely** (one click, no confirmation). A 5-second **"Session stopped · Undo"** toast protects against misclicks. The session is saved as **incomplete**. Sessions stopped before 5 minutes of focus aren't saved.
 - Pause/resume is available. Paused time is not counted as focus time. A pause of **1 minute or more** (including time the app was closed mid-session) breaks the unbroken stretch and lowers the deep focus points.
 
 ### Breaks
 - **Gentle reminder**: notification + soft chime when a focus session ends and when the break ends, plus a floating panel each time (notifications are easy to miss):
   - Session end → the rating panel, headed "Session complete · your 10-min break has started".
-  - Break end → a "Break's over" panel showing the next topic, with **Length** and **Break after** buttons (preselected to what you just used), **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
+  - Break end → a "Break's over" panel with a **Next topic** picker and **Length** and **Break after** buttons (preselected to what you just used), **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
 - The user starts the next session themselves. "Skip break" is available.
 
 ### After each session
@@ -111,7 +112,7 @@ Only during a focus session:
 ### Stats window
 - A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
 - **Rest days:** the Today page has a **Rest day** switch for the current day only (past days stay as they were). A rest day is left out of targets met, score and rating averages, goal percentages and perfect-day counts; streaks (focus and goals) skip over it instead of breaking, and it shows grey in charts and calendars.
-- **Today:** a ring with focus time vs that day's target and a met / not met flag; beside it, day score, average rating, slips, pauses (1 minute or longer), longest unbroken stretch and session count; each session with its pauses and slips; and the score breakdown, where clicking a row shows its calculation.
+- **Today:** click a session’s topic to correct it. The page also shows a ring with focus time vs that day's target and a met / not met flag; beside it, day score, average rating, slips, pauses (1 minute or longer), longest unbroken stretch and session count; each session with its pauses and slips; and the score breakdown, where clicking a row shows its calculation.
 - **Cards (week, month, year):** focus time, targets met, score, average rating.
 - **Week, Month and Year summary:** focus time sits in a large tinted panel (with the daily average and the change from the period before), beside four cards in two rows. Week and Month: targets met, average score (of the days), average rating, total slips; the panel says "Total focus time". Year: targets met, average score, average rating, best streak.
 - **Week and month charts:** focus hours per day, coloured by target, with each day's target marked; time per topic. The average rating is shown in the cards and in each day's hover details.
@@ -181,21 +182,21 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 **Idle**
 - Topic chips (color dot + name); a `+` chip adds a topic inline.
 - Length buttons (the five editable focus boxes + **Custom**, 15–90 min) and Break buttons (the five break boxes + **None**).
-- A large, prominent **Start Focus** button (Return key).
+- A large, prominent **Start Focus** button showing the topic (Return key).
 - Today row: small target ring + "2h 10m of 3h target" + streak badge + today-only target stepper.
 - Daily goals header: "DAILY GOALS" with a chevron (folds the list), the goals streak badge, the percentage or "All done", and a `+` that adds a goal for today only. While that field is open the `+` steps aside for two icon buttons: ✕ to cancel, + to add.
 - Foldable Daily goals checklist (shown when no session is running): standing goals first, then **ONLY THIS DAY**, each with an × to remove it.
 - Footer: Stats · Settings · Quit (icons with tooltips).
 
 **Focusing**
-- Topic name + color dot at the top.
+- A topic button with a color dot and chevron at the top.
 - Big timer with a thin circular progress ring around it.
 - Buttons: **Pause** (Space) · **Stop** (⌘.).
 - Today's goal ring (small) at the bottom.
 
 **Break**
 - "Break · 07:42" in green, with one rotating gentle suggestion ("Stand up and stretch", "Drink some water", "Look at something far away").
-- Buttons: **Start next session** · **Skip break**.
+- **Next topic** picker, a Start button showing that topic, and **Skip Break**.
 
 **After daily goal is reached:** a one-time soft glow on the goal ring and the line "Daily goal reached." No confetti, no popups.
 
