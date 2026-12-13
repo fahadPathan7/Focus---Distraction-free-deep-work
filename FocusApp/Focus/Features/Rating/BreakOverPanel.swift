@@ -39,6 +39,8 @@ struct BreakOverView: View {
     @State private var topic: UUID?
     @State private var length: LengthSelection
     @State private var rest: LengthSelection
+    @State private var hoveredLater = false
+    @State private var hoveredStart = false
     private let lastMinutes: Int
     private let lastBreak: Int
 
@@ -63,14 +65,8 @@ struct BreakOverView: View {
     private var minutes: Int { if case .preset(let value) = length { value } else { lastMinutes } }
     private var breakMinutes: Int { if case .preset(let value) = rest { value } else { lastBreak } }
 
-    private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            content()
-        }
+    private var selectedSubject: SubjectInfo? {
+        selectedTopic.flatMap { store.subject($0) }
     }
 
     private func start() {
@@ -79,59 +75,144 @@ struct BreakOverView: View {
 
     var body: some View {
         VStack(spacing: Spacing.l) {
-            Image(systemName: "bell.fill")
-                .font(.title2)
-                .foregroundStyle(Color.focusTint)
-                .frame(width: 48, height: 48)
-                .background(Color.focusTint.opacity(0.14), in: Circle())
+            // Header
+            VStack(spacing: Spacing.m) {
+                ZStack {
+                    Circle()
+                        .fill(Color.focusTint.opacity(0.14))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "bell.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.focusTint)
+                }
                 .accessibilityHidden(true)
 
-            VStack(spacing: Spacing.xs) {
-                Text("Break's over")
-                    .font(.title3.weight(.semibold))
-                Text("Ready for the next session?")
-                    .font(.callout)
+                VStack(spacing: Spacing.s) {
+                    Text("Break's over")
+                        .font(.title3.weight(.semibold))
+
+                    // Live next-session summary pill
+                    HStack(spacing: 6) {
+                        if let subject = selectedSubject {
+                            SubjectDot(color: subject.color.color, size: 7)
+                            Text(subject.name)
+                                .fontWeight(.medium)
+                                .lineLimit(1)
+                            Text("·").foregroundStyle(.tertiary)
+                        }
+                        Text("\(minutes)m focus")
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(breakMinutes == Preferences.noBreak ? "No break" : "\(breakMinutes)m break")
+                    }
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, Spacing.m)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.055), in: Capsule())
+                }
             }
 
-            TopicMenu(title: "Next topic", subjects: store.activeSubjects,
-                      selection: Binding(get: { selectedTopic }, set: { topic = $0 }))
+            // Grouped session setup card
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                HStack(spacing: Spacing.s) {
+                    Text("TOPIC")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    TopicMenu(title: "", subjects: store.activeSubjects,
+                              selection: Binding(get: { selectedTopic }, set: { topic = $0 }))
+                }
 
-            IntentionField(onStart: start)
+                Divider()
 
-            row("Length") {
-                LengthPicker(selection: $length, presets: focusOptions, showsCustom: false)
+                IntentionField(onStart: start)
+
+                Divider()
+
+                sectionRow("Length", value: "\(minutes) min") {
+                    LengthPicker(selection: $length, presets: focusOptions, showsCustom: false)
+                }
+
+                sectionRow("Break after", value: breakMinutes == Preferences.noBreak ? "None" : "\(breakMinutes) min") {
+                    LengthPicker(selection: $rest, presets: breakOptions, showsCustom: false, showsNone: true)
+                }
             }
-            row("Break after") {
-                LengthPicker(selection: $rest, presets: breakOptions, showsCustom: false, showsNone: true)
-            }
+            .padding(Spacing.m)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
 
+            // Action buttons
             HStack(spacing: Spacing.s) {
                 Button(action: onLater) {
-                    Text("Not Now").frame(maxWidth: .infinity)
+                    Text("Not Now")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(
+                            Color.primary.opacity(hoveredLater ? 0.11 : 0.06),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 .help("Close (Esc)")
                 .handCursor()
+                .onHover { hoveredLater = $0 }
 
                 Button(action: start) {
-                    Text("Start \(selectedTopic.map(store.subjectName) ?? "Focus")")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill")
+                            .font(.caption.weight(.semibold))
+                        Text("Start \(selectedSubject?.name ?? "Focus")")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(
+                        Color.focusTint.opacity(selectedTopic == nil ? 0.4 : (hoveredStart ? 0.88 : 1)),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(selectedTopic == nil)
-                .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)
                 .help("Start a \(minutes)-minute session (Return)")
                 .handCursor()
+                .onHover { hoveredStart = $0 }
             }
-            .controlSize(.large)
         }
         .padding(Spacing.xl)
-        .frame(width: 360)
+        .frame(width: 380)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .floatingPanelShadow()
+    }
+
+    private func sectionRow<Content: View>(_ title: String, value: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                Spacer()
+                Text(value)
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            content()
+        }
     }
 }
