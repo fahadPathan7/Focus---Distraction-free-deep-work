@@ -37,60 +37,100 @@ struct RatingView: View {
     var onRate: (Int?) -> Void
 
     @State private var hovered: Int?
+    @State private var hoveredExtend: Int?
 
-    private static let labels = [1: "Scattered", 3: "Okay", 5: "Deep focus"]
+    private static let labels: [Int: String] = [
+        1: "Scattered",
+        2: "Drifting",
+        3: "Steady",
+        4: "Focused",
+        5: "Deep focus"
+    ]
+
+    private var headerTint: Color {
+        pending.completed ? .targetMet : .secondary
+    }
 
     var body: some View {
         VStack(spacing: Spacing.l) {
-            if let breakMinutes {
-                Label("Your \(breakMinutes)-min break has started", systemImage: "cup.and.saucer.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Color.breakTint)
-                    .padding(.horizontal, Spacing.m)
-                    .padding(.vertical, 6)
-                    .background(Color.breakTint.opacity(0.14), in: Capsule())
-            }
-            VStack(spacing: Spacing.xs) {
-                Text(pending.completed ? "Session complete" : "Session stopped")
-                    .font(.title3.weight(.semibold))
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            // Top badge + break status
+            VStack(spacing: Spacing.m) {
+                ZStack {
+                    Circle()
+                        .fill(headerTint.opacity(0.14))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: pending.completed ? "checkmark" : "stop.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(headerTint)
+                }
+                .accessibilityHidden(true)
 
-            if let intention = pending.intention {
-                Text(intention).font(.callout.weight(.medium))
-            }
-            if let end = pending.resumable?.endsAt {
-                TimelineView(.explicit([end, end.addingTimeInterval(SessionEngine.extensionWindow)])) { context in
-                    let options = engine.extensionOptions(for: pending.sessionID, at: max(context.date, Date.now))
-                    if !options.isEmpty {
-                        HStack(spacing: Spacing.s) {
-                            Text("Continue focusing?").font(.callout).foregroundStyle(.secondary)
-                            ForEach(options, id: \.self) { minutes in
-                                Button("+\(minutes) min") { onExtend(minutes) }
-                                    .buttonStyle(.glass)
-                                    .handCursor()
-                            }
+                VStack(spacing: Spacing.s) {
+                    Text(pending.completed ? "Session complete" : "Session stopped")
+                        .font(.title3.weight(.semibold))
+
+                    // Metadata recap chips
+                    HStack(spacing: 6) {
+                        metaChip(icon: "clock", text: Fmt.duration(pending.focusedSeconds), tint: .focusTint)
+                        metaChip(icon: "book.closed", text: subjectName, tint: .primary)
+                        slipChip
+                        if !pending.completed {
+                            metaChip(icon: "clock.badge.exclamationmark", text: "Early", tint: .secondary)
                         }
+                    }
+
+                    if let breakMinutes {
+                        Label("\(breakMinutes)-min break started", systemImage: "cup.and.saucer.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.breakTint)
+                            .padding(.horizontal, Spacing.m)
+                            .padding(.vertical, 4)
+                            .background(Color.breakTint.opacity(0.13), in: Capsule())
+                            .padding(.top, 2)
                     }
                 }
             }
 
-            Text("How focused were you?").font(.headline)
-            HStack(spacing: Spacing.s) {
-                ForEach(1...5, id: \.self) { value in
-                    option(value)
+            if let intention = pending.intention {
+                HStack(spacing: Spacing.s) {
+                    Image(systemName: "target")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(intention)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, Spacing.m)
+                .padding(.vertical, Spacing.s)
+                .frame(maxWidth: .infinity)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+                )
+            }
+
+            // Primary rating section
+            VStack(spacing: Spacing.m) {
+                HStack {
+                    Text("How focused were you?")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("Press 1–5")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+
+                HStack(spacing: Spacing.s) {
+                    ForEach(1...5, id: \.self) { value in
+                        option(value)
+                    }
                 }
             }
 
-            Button("Skip") { onRate(nil) }
-                .buttonStyle(.plain)
-                .handCursor()
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .keyboardShortcut(.cancelAction)
-                .help("Skip rating (Esc)")
+            // Footer: extend options + skip
+            footer
         }
         .padding(Spacing.xl)
         .frame(width: 440)
@@ -98,15 +138,32 @@ struct RatingView: View {
         .floatingPanelShadow()
     }
 
-    private var subtitle: String {
-        var parts = ["\(Fmt.duration(pending.focusedSeconds))", subjectName]
-        if !pending.completed { parts.append("stopped early") }
-        switch pending.continuedSlips {
-        case 0: parts.append("no slips")
-        case 1: parts.append("1 slip")
-        default: parts.append("\(pending.continuedSlips) slips")
+    // MARK: - Subviews
+
+    private func metaChip(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(tint == .primary ? Color.secondary : tint)
+            Text(text)
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(tint == .primary ? Color.primary : tint)
+                .lineLimit(1)
         }
-        return parts.joined(separator: " · ")
+        .padding(.horizontal, Spacing.s)
+        .padding(.vertical, 4)
+        .background(
+            (tint == .primary ? Color.primary.opacity(0.06) : tint.opacity(0.12)),
+            in: Capsule()
+        )
+    }
+
+    private var slipChip: some View {
+        let count = pending.continuedSlips
+        let text = count == 0 ? "No slips" : (count == 1 ? "1 slip" : "\(count) slips")
+        let tint: Color = count == 0 ? .targetMet : .warningTint
+        let icon = count == 0 ? "checkmark.shield" : "arrow.uturn.right"
+        return metaChip(icon: icon, text: text, tint: tint)
     }
 
     private func option(_ value: Int) -> some View {
@@ -114,19 +171,30 @@ struct RatingView: View {
         return Button {
             onRate(value)
         } label: {
-            VStack(spacing: Spacing.xs) {
+            VStack(spacing: 4) {
                 Text("\(value)")
-                    .font(.system(size: 26, weight: .semibold, design: .rounded))
-                Text(Self.labels[value] ?? " ")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isHovered ? Color.focusTint : Color.primary)
+                Text(Self.labels[value] ?? "")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isHovered ? Color.focusTint.opacity(0.9) : Color.secondary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.85)
             }
-            .frame(width: 68, height: 70)
-            .background(isHovered ? Color.focusTint.opacity(0.2) : Color.primary.opacity(0.05),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .scaleEffect(isHovered ? 1.04 : 1)
+            .frame(maxWidth: .infinity)
+            .frame(height: 68)
+            .background(
+                isHovered ? Color.focusTint.opacity(0.16) : Color.primary.opacity(0.045),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        isHovered ? Color.focusTint.opacity(0.55) : Color.primary.opacity(0.09),
+                        lineWidth: isHovered ? 1.5 : 1
+                    )
+            )
+            .scaleEffect(isHovered ? 1.03 : 1)
             .animation(Motion.quick, value: isHovered)
             .contentShape(Rectangle())
         }
@@ -136,5 +204,70 @@ struct RatingView: View {
         .onHover { hovered = $0 ? value : (hovered == value ? nil : hovered) }
         .accessibilityLabel("\(value) out of 5\(Self.labels[value].map { ", \($0)" } ?? "")")
         .help("Rate \(value) (press \(value))")
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let end = pending.resumable?.endsAt {
+            TimelineView(.explicit([end, end.addingTimeInterval(SessionEngine.extensionWindow)])) { context in
+                let options = engine.extensionOptions(for: pending.sessionID, at: max(context.date, Date.now))
+                VStack(spacing: Spacing.m) {
+                    Divider()
+                    HStack(spacing: Spacing.s) {
+                        if !options.isEmpty {
+                            Text("Keep going")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                ForEach(options, id: \.self) { minutes in
+                                    extendButton(minutes)
+                                }
+                            }
+                        }
+                        Spacer(minLength: Spacing.s)
+                        skipButton
+                    }
+                }
+            }
+        } else {
+            skipButton
+        }
+    }
+
+    private func extendButton(_ minutes: Int) -> some View {
+        let isHovered = hoveredExtend == minutes
+        return Button {
+            onExtend(minutes)
+        } label: {
+            Text("+\(minutes)m")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isHovered ? Color.focusTint : Color.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    isHovered ? Color.focusTint.opacity(0.14) : Color.primary.opacity(0.06),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            isHovered ? Color.focusTint.opacity(0.45) : Color.primary.opacity(0.1),
+                            lineWidth: 1
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+        .handCursor()
+        .onHover { hoveredExtend = $0 ? minutes : (hoveredExtend == minutes ? nil : hoveredExtend) }
+        .help("Extend session by \(minutes) minutes")
+    }
+
+    private var skipButton: some View {
+        Button("Skip") { onRate(nil) }
+            .buttonStyle(.plain)
+            .handCursor()
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .keyboardShortcut(.cancelAction)
+            .help("Skip rating (Esc)")
     }
 }

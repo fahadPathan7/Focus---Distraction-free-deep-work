@@ -171,7 +171,7 @@ struct DayTooltip: View {
             line("Target", Fmt.duration(stats.goalSeconds))
             line("Focus", Fmt.duration(stats.focusSeconds))
             if stats.sessionCount > 0 {
-                line("Score", "\(stats.score)")
+                line("Score", Fmt.score(stats.score))
                 line("Avg rating", Fmt.rating(stats.averageRating))
                 Text(stats.targetStatus.label)
                     .font(.caption2.weight(.medium))
@@ -251,7 +251,7 @@ struct MonthlyChart: View {
                     Text(month.formatted(.dateTime.month(.wide).year())).font(.caption.weight(.semibold))
                     if totals.sessions > 0 {
                         line("Avg focus", "\(Fmt.duration(totals.focusSecondsPerDay)) / day")
-                        line("Avg score", "\(totals.score)")
+                        line("Avg score", Fmt.score(totals.score))
                         line("Avg rating", Fmt.rating(totals.ratingPerDay))
                         line("Targets met", "\(totals.targetsMet) of \(totals.countedDays)")
                     } else {
@@ -453,7 +453,7 @@ struct HeatmapView: View {
         let rest = isRest(date) ? " · rest day" : ""
         guard let stats = days[date], stats.focusSeconds > 0 else { return "\(label) · \(target) · no focus\(rest)" }
         return "\(label) · \(target) (\(stats.targetStatus.label.lowercased())) · \(Fmt.duration(stats.focusSeconds))"
-            + " · score \(stats.score) · rating \(Fmt.rating(stats.averageRating))"
+            + " · score \(Fmt.score(stats.score)) · rating \(Fmt.rating(stats.averageRating))"
     }
 }
 
@@ -535,4 +535,353 @@ struct SubjectBarChart: View {
         .frame(height: 236)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
+}
+
+// MARK: - Score line charts
+
+/// Daily score line chart for Week and Month views.
+struct DailyScoreChart: View {
+    var series: [DayStats]
+    var interval: DateInterval
+    var firstDay: Date
+    var average: Double?
+    @State var selected: Date? = nil
+
+    private static let tooltipWidth: CGFloat = 175
+
+    private var points: [DayStats] {
+        let today = StudyDay.today
+        return series.filter { $0.day <= today && $0.day >= firstDay && !$0.isRest }
+    }
+
+    private var selectedDay: Date? {
+        selected.map { Calendar.current.startOfDay(for: $0) }
+    }
+
+    var body: some View {
+        Chart {
+            if let average, !points.isEmpty {
+                RuleMark(y: .value("Average", average))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary.opacity(0.55))
+                    .annotation(position: .top, alignment: .trailing) {
+                        Text("Avg \(Fmt.score(average))")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+            }
+            ForEach(points) { day in
+                AreaMark(x: .value("Day", day.day, unit: .day),
+                         yStart: .value("Baseline", 0),
+                         yEnd: .value("Score", day.score))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [Color.focusTint.opacity(0.18), Color.focusTint.opacity(0.01)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
+                LineMark(x: .value("Day", day.day, unit: .day),
+                         y: .value("Score", day.score))
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(Color.focusTint)
+                PointMark(x: .value("Day", day.day, unit: .day),
+                          y: .value("Score", day.score))
+                    .symbolSize(selectedDay == day.day ? 56 : (series.count > 10 ? 22 : 36))
+                    .foregroundStyle(Color.focusTint)
+            }
+            if let day = selectedDay, points.contains(where: { $0.day == day }) {
+                RuleMark(x: .value("Selected", day, unit: .day))
+                    .foregroundStyle(Color.primary.opacity(0.12))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    .zIndex(-1)
+            }
+        }
+        .chartOverlay { proxy in tooltip(proxy) }
+        .chartXScale(domain: interval.start...interval.end)
+        .chartYScale(domain: 0...100)
+        .chartXSelection(value: $selected)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let score = value.as(Int.self) { Text("\(score)") }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: series.count > 10 ? 7 : 1)) { _ in
+                AxisGridLine()
+                AxisValueLabel(format: series.count > 10 ? .dateTime.month(.abbreviated).day() : .dateTime.weekday(.abbreviated),
+                               centered: true)
+            }
+        }
+        .frame(height: 200)
+        .accessibilityLabel("Focus score per day")
+    }
+
+    private func tooltip(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            if let day = selectedDay, let stats = points.first(where: { $0.day == day }),
+               let anchor = proxy.plotFrame,
+               let next = Calendar.current.date(byAdding: .day, value: 1, to: day),
+               let start = proxy.position(forX: day), let end = proxy.position(forX: next) {
+                let plot = geometry[anchor]
+                let mid = (start + end) / 2
+                let onRightHalf = mid > plot.width / 2
+                let x = onRightHalf ? plot.minX + mid - Self.tooltipWidth - 10 : plot.minX + mid + 10
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(stats.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.caption.weight(.semibold))
+                    tooltipLine("Score", "\(Fmt.score(stats.score)) / 100")
+                    tooltipLine("Focus", Fmt.duration(stats.focusSeconds))
+                    if let rating = stats.averageRating {
+                        tooltipLine("Avg rating", Fmt.rating(rating))
+                    }
+                }
+                .padding(Spacing.s)
+                .frame(width: Self.tooltipWidth)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .offset(x: min(max(0, x), max(0, geometry.size.width - Self.tooltipWidth)), y: plot.minY)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// Monthly average score line chart for the Year view.
+struct MonthlyScoreChart: View {
+    var months: [(month: Date, summary: PeriodSummary)]
+    var average: Double?
+    @State var selected: Date? = nil
+
+    private static let tooltipWidth: CGFloat = 180
+
+    private var points: [(month: Date, summary: PeriodSummary)] {
+        months.filter { $0.summary.countedDays > 0 }
+    }
+
+    private var selectedMonth: Date? {
+        selected.flatMap { Calendar.current.dateInterval(of: .month, for: $0)?.start }
+    }
+
+    private var xDomain: ClosedRange<Date>? {
+        guard let first = months.first?.month,
+              let last = months.last?.month,
+              let end = Calendar.current.date(byAdding: .month, value: 1, to: last) else { return nil }
+        return first...end
+    }
+
+    var body: some View {
+        Chart {
+            if let average, !points.isEmpty {
+                RuleMark(y: .value("Average", average))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary.opacity(0.55))
+                    .annotation(position: .top, alignment: .trailing) {
+                        Text("Avg \(Fmt.score(average))")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+            }
+            ForEach(points, id: \.month) { item in
+                AreaMark(x: .value("Month", item.month, unit: .month),
+                         yStart: .value("Baseline", 0),
+                         yEnd: .value("Score", item.summary.score))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [Color.focusTint.opacity(0.18), Color.focusTint.opacity(0.01)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
+                LineMark(x: .value("Month", item.month, unit: .month),
+                         y: .value("Score", item.summary.score))
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(Color.focusTint)
+                PointMark(x: .value("Month", item.month, unit: .month),
+                          y: .value("Score", item.summary.score))
+                    .symbolSize(selectedMonth == item.month ? 60 : 36)
+                    .foregroundStyle(Color.focusTint)
+            }
+            if let month = selectedMonth, points.contains(where: { $0.month == month }) {
+                RuleMark(x: .value("Selected", month, unit: .month))
+                    .foregroundStyle(Color.primary.opacity(0.12))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    .zIndex(-1)
+            }
+        }
+        .chartOverlay { proxy in tooltip(proxy) }
+        .chartXScale(domain: xDomain ?? (Date()...Date()))
+        .chartYScale(domain: 0...100)
+        .chartXSelection(value: $selected)
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .month)) { _ in
+                AxisValueLabel(format: .dateTime.month(.narrow), centered: true)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let score = value.as(Int.self) { Text("\(score)") }
+                }
+            }
+        }
+        .frame(height: 180)
+        .accessibilityLabel("Average focus score per month")
+    }
+
+    private func tooltip(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            if let month = selectedMonth, let item = points.first(where: { $0.month == month }),
+               let anchor = proxy.plotFrame,
+               let next = Calendar.current.date(byAdding: .month, value: 1, to: month),
+               let start = proxy.position(forX: month), let end = proxy.position(forX: next) {
+                let plot = geometry[anchor]
+                let mid = (start + end) / 2
+                let onRightHalf = mid > plot.width / 2
+                let x = onRightHalf ? plot.minX + mid - Self.tooltipWidth - 10 : plot.minX + mid + 10
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(month.formatted(.dateTime.month(.wide).year())).font(.caption.weight(.semibold))
+                    tooltipLine("Avg score", "\(Fmt.score(item.summary.score)) / 100")
+                    tooltipLine("Avg focus", "\(Fmt.duration(item.summary.focusSecondsPerDay)) / day")
+                    tooltipLine("Targets met", "\(item.summary.targetsMet) of \(item.summary.countedDays)")
+                }
+                .padding(Spacing.s)
+                .frame(width: Self.tooltipWidth)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .offset(x: min(max(0, x), max(0, geometry.size.width - Self.tooltipWidth)), y: plot.minY)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+// MARK: - Goal completion line chart
+
+struct GoalDayPoint: Identifiable, Hashable {
+    var id: Date { day }
+    let day: Date
+    let done: Int
+    let total: Int
+    let percent: Int
+}
+
+/// Daily goal completion percentage line chart for the Goals tab.
+struct GoalCompletionChart: View {
+    var points: [GoalDayPoint]
+    var interval: DateInterval
+    var average: Int?
+    @State var selected: Date? = nil
+
+    private static let tooltipWidth: CGFloat = 160
+
+    private var selectedDay: Date? {
+        selected.map { Calendar.current.startOfDay(for: $0) }
+    }
+
+    var body: some View {
+        Chart {
+            if let average, !points.isEmpty {
+                RuleMark(y: .value("Average", average))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary.opacity(0.55))
+                    .annotation(position: .top, alignment: .trailing) {
+                        Text("Avg \(average)%")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+            }
+            ForEach(points) { point in
+                AreaMark(x: .value("Day", point.day, unit: .day),
+                         yStart: .value("Baseline", 0),
+                         yEnd: .value("Completion", point.percent))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [Color.targetMet.opacity(0.18), Color.targetMet.opacity(0.01)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
+                LineMark(x: .value("Day", point.day, unit: .day),
+                         y: .value("Completion", point.percent))
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(Color.targetMet)
+                PointMark(x: .value("Day", point.day, unit: .day),
+                          y: .value("Completion", point.percent))
+                    .symbolSize(selectedDay == point.day ? 56 : 24)
+                    .foregroundStyle(Color.targetMet)
+            }
+            if let day = selectedDay, points.contains(where: { $0.day == day }) {
+                RuleMark(x: .value("Selected", day, unit: .day))
+                    .foregroundStyle(Color.primary.opacity(0.12))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    .zIndex(-1)
+            }
+        }
+        .chartOverlay { proxy in tooltip(proxy) }
+        .chartXScale(domain: interval.start...interval.end)
+        .chartYScale(domain: 0...100)
+        .chartXSelection(value: $selected)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let pct = value.as(Int.self) { Text("\(pct)%") }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 7)) { _ in
+                AxisGridLine()
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: true)
+            }
+        }
+        .frame(height: 200)
+        .accessibilityLabel("Daily goal completion percentage")
+    }
+
+    private func tooltip(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            if let day = selectedDay, let point = points.first(where: { $0.day == day }),
+               let anchor = proxy.plotFrame,
+               let next = Calendar.current.date(byAdding: .day, value: 1, to: day),
+               let start = proxy.position(forX: day), let end = proxy.position(forX: next) {
+                let plot = geometry[anchor]
+                let mid = (start + end) / 2
+                let onRightHalf = mid > plot.width / 2
+                let x = onRightHalf ? plot.minX + mid - Self.tooltipWidth - 10 : plot.minX + mid + 10
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(point.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.caption.weight(.semibold))
+                    tooltipLine("Completed", "\(point.percent)%")
+                    tooltipLine("Goals", "\(point.done) of \(point.total)")
+                }
+                .padding(Spacing.s)
+                .frame(width: Self.tooltipWidth)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                .offset(x: min(max(0, x), max(0, geometry.size.width - Self.tooltipWidth)), y: plot.minY)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private func tooltipLine(_ title: String, _ value: String) -> some View {
+    HStack(spacing: Spacing.m) {
+        Text(title).foregroundStyle(.secondary)
+        Spacer(minLength: 0)
+        Text(value).monospacedDigit()
+    }
+    .font(.caption)
 }

@@ -94,4 +94,9 @@ nonisolated enum Fmt {
     static func rating(_ value: Double?) -> String {
         value.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–"
     }
+
+    /// Score with up to two decimal places ("56", "55.6", "55.59").
+    static func score(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
+    }
 }

@@ -242,7 +242,7 @@ struct PeriodStatsView: View {
                 GridRow {
                     StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
                              systemImage: "target", delta: nil)
-                    StatCard(title: "Avg score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
+                    StatCard(title: "Avg score", value: Fmt.score(summary.score), systemImage: "gauge.with.dots.needle.67percent",
                              delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: model.previousLabel) })
                 }
                 GridRow {
@@ -272,6 +272,16 @@ struct PeriodStatsView: View {
                     TopicTimeCard(bySubject: summary.bySubject,
                                   note: "active \(summary.activeDays) of \(series.filter { $0.day <= StudyDay.today }.count) days")
                 }
+
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    SectionHeader(title: "Score per day",
+                                  subtitle: summary.countedDays > 0 ? "Average \(Fmt.score(summary.score)) out of 100" : nil)
+                    DailyScoreChart(series: series,
+                                    interval: interval,
+                                    firstDay: model.days.keys.min() ?? StudyDay.today,
+                                    average: summary.countedDays > 0 ? summary.score : nil)
+                }
+                .card()
             }
         }
     }
@@ -294,7 +304,7 @@ struct YearStatsView: View {
                 GridRow {
                     StatCard(title: "Targets met", value: "\(summary.targetsMet) of \(summary.countedDays)",
                              systemImage: "target", delta: nil)
-                    StatCard(title: "Avg score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent", delta: nil)
+                    StatCard(title: "Avg score", value: Fmt.score(summary.score), systemImage: "gauge.with.dots.needle.67percent", delta: nil)
                 }
                 GridRow {
                     StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star", delta: nil)
@@ -321,6 +331,19 @@ struct YearStatsView: View {
 
             if summary.focusSeconds > 0 {
                 TopicTimeCard(bySubject: summary.bySubject)
+            }
+
+            let monthlyScores = model.monthlyTotals().map { item in
+                (month: item.month, summary: model.summary(model.calculator.interval(.month, containing: item.month)))
+            }
+            if monthlyScores.contains(where: { $0.summary.countedDays > 0 }) {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    SectionHeader(title: "Score per month",
+                                  subtitle: summary.countedDays > 0 ? "Average \(Fmt.score(summary.score)) out of 100" : nil)
+                    MonthlyScoreChart(months: monthlyScores,
+                                      average: summary.countedDays > 0 ? summary.score : nil)
+                }
+                .card()
             }
         }
     }

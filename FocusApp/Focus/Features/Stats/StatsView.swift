@@ -174,7 +174,7 @@ struct SummaryCards: View {
     var body: some View {
         VStack(spacing: Spacing.m) {
             row {
-                StatCard(title: "Score", value: "\(summary.score)", systemImage: "gauge.with.dots.needle.67percent",
+                StatCard(title: "Score", value: Fmt.score(summary.score), systemImage: "gauge.with.dots.needle.67percent",
                          delta: previous.flatMap { Comparison.points(summary.score, $0.score, label: previousLabel) })
                 StatCard(title: "Avg rating", value: Fmt.rating(summary.averageRating), systemImage: "star",
                          delta: previous.flatMap { Comparison.rating(summary.averageRating, $0.averageRating, label: previousLabel) })

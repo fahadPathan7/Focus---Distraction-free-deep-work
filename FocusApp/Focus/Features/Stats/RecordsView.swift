@@ -112,7 +112,7 @@ struct RecordsView: View {
                   Comparison.time(current.focusSeconds, previous.focusSeconds, label: label)),
             .init("Targets met", "\(current.targetsMet) of \(current.countedDays)",
                   "\(previous.targetsMet) of \(previous.countedDays)"),
-            .init("Score", "\(current.score)", "\(previous.score)",
+            .init("Score", Fmt.score(current.score), Fmt.score(previous.score),
                   Comparison.points(current.score, previous.score, label: label)),
             .init("Sessions", "\(current.sessions)", "\(previous.sessions)"),
             .init("Slips", "\(current.slips)", "\(previous.slips)",

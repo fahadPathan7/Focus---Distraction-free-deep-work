@@ -22,13 +22,13 @@ struct ScoringTests {
     }
 
     @Test func qualityScalesOnlyOnceAndCapsAtTwoHours() throws {
-        for (minutes, expected) in [(20.0,12),(30,19),(60,39),(120,76),(240,94),(300,100),(360,100)] {
+        for (minutes, expected) in [(20.0,11.5),(30,18.5),(60,39),(120,76),(240,94),(300,100),(360,100)] {
             let day = try #require(Scoring.dayBreakdown(sessions: sessions([(minutes,5)]), slips: 0))
             #expect(day.total == expected)
             #expect(day.multiplier == min(minutes / 120, 1))
         }
         #expect(Scoring.dayScore(sessions: sessions([(30,5),(30,5)]), slips: 0) == 37)
-        #expect(Scoring.dayScore(sessions: sessions([(20,5),(20,5),(20,5)]), slips: 0) == 35)
+        #expect(Scoring.dayScore(sessions: sessions([(20,5),(20,5),(20,5)]), slips: 0) == 34.5)
     }
 
     @Test func completionAndQualityWeightActualMinutes() throws {
@@ -38,7 +38,7 @@ struct ScoringTests {
         #expect(result.completionPoints == 4)
         #expect(result.ratingPoints == 11.25)
         #expect(result.deepPoints == 17)
-        #expect(result.total == 35)
+        #expect(result.total == 35.13)
         #expect(Scoring.dayBreakdown(sessions: [partial], slips: 0)?.ratingPoints == 0)
     }
 
@@ -166,7 +166,7 @@ struct StatsTests {
         #expect(calc.summary(in: month, days: days, today: firstUse).score == 39)
         // A missed day after starting still counts as zero.
         let nextDay = date(2026, 12, 11, 9, calendar: calendar)
-        #expect(calc.summary(in: month, days: days, today: nextDay).score == 20)
+        #expect(calc.summary(in: month, days: days, today: nextDay).score == 19.5)
     }
 
     @Test func perDayAveragesDivideByEveryCountedDay() {

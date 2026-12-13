@@ -218,6 +218,13 @@ enum Comparison {
         return StatCard.Delta(text: "\(diff > 0 ? "▲" : "▼") \(abs(diff)) pts vs \(label)", isPositive: diff > 0)
     }
 
+    static func points(_ current: Double, _ previous: Double, label: String) -> StatCard.Delta? {
+        guard !label.isEmpty else { return nil }
+        let diff = ((current - previous) * 100).rounded() / 100
+        if diff == 0 { return StatCard.Delta(text: "Same as \(label)", isPositive: false) }
+        return StatCard.Delta(text: "\(diff > 0 ? "▲" : "▼") \(Fmt.score(abs(diff))) pts vs \(label)", isPositive: diff > 0)
+    }
+
     /// Compared to one decimal, as shown on the card.
     static func rating(_ current: Double?, _ previous: Double?, label: String) -> StatCard.Delta? {
         guard !label.isEmpty, let current, let previous else { return nil }

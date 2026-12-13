@@ -80,6 +80,25 @@ struct GoalsStatsView: View {
                 }
                 .card()
             }
+
+            let completionPoints: [GoalDayPoint] = tracked.compactMap { day in
+                guard !isRest(day) else { return nil }
+                let progress = book.progress(on: day, calendar: calendar)
+                guard progress.total > 0 else { return nil }
+                return GoalDayPoint(day: day,
+                                    done: progress.done,
+                                    total: progress.total,
+                                    percent: HabitBook.percent(done: progress.done, total: progress.total))
+            }
+            if !completionPoints.isEmpty {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    SectionHeader(title: "Daily completion",
+                                  subtitle: month.percent.map { "Average \($0)% across \(month.days) day\(month.days == 1 ? "" : "s")" }
+                                      ?? "Percentage of goals completed each day")
+                    GoalCompletionChart(points: completionPoints, interval: interval, average: month.percent)
+                }
+                .card()
+            }
         }
     }
 

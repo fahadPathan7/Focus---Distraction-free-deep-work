@@ -105,7 +105,7 @@ nonisolated enum Scoring {
         var completionPoints: Double { 5 * completion }
         var quality: Double { deepPoints + ratingPoints + distractionPoints + completionPoints }
         var multiplier: Double { min(1, focusSeconds / 7200) }
-        var total: Int { min(100, max(0, Int((timePoints + quality * multiplier).rounded()))) }
+        var total: Double { min(100, max(0, ((timePoints + quality * multiplier) * 100).rounded() / 100)) }
     }
 
     static func dayBreakdown(sessions: [ScoredSession], slips: Int) -> DayBreakdown? {
@@ -120,7 +120,7 @@ nonisolated enum Scoring {
                             averageRating: rating / total, deepPoints: deep / total, slips: slips)
     }
 
-    static func dayScore(sessions: [ScoredSession], slips: Int) -> Int {
+    static func dayScore(sessions: [ScoredSession], slips: Int) -> Double {
         dayBreakdown(sessions: sessions, slips: slips)?.total ?? 0
     }
 }
@@ -228,7 +228,7 @@ nonisolated struct DayStats: Identifiable, Hashable, Sendable {
     var goalSeconds: Double = 0
     var slips = 0
     var bySubject: [UUID?: Double] = [:]
-    var score = 0
+    var score: Double = 0
     /// A day marked as rest: not counted for targets, score averages or streaks.
     var isRest = false
 
@@ -249,7 +249,7 @@ nonisolated struct PeriodSummary: Hashable, Sendable {
     var focusSeconds: Double = 0
     var sessions = 0
     var slips = 0
-    var score = 0
+    var score: Double = 0
     var averageRating: Double?
     var activeDays = 0
     var targetsMet = 0
@@ -338,7 +338,7 @@ nonisolated struct StatsCalculator: Sendable {
         }
         let scoredDays = all.filter { $0.day <= todayStart && $0.day >= firstDay && !$0.isRest }
         if !scoredDays.isEmpty {
-            summary.score = Int((Double(scoredDays.map(\.score).reduce(0, +)) / Double(scoredDays.count)).rounded())
+            summary.score = ((scoredDays.map(\.score).reduce(0, +) / Double(scoredDays.count)) * 100).rounded() / 100
         }
         summary.countedDays = scoredDays.count
         if !scoredDays.isEmpty {
