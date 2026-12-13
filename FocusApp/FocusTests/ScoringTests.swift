@@ -10,32 +10,71 @@ struct ScoringTests {
         list.map { ScoredSession(seconds: $0.0 * 60, rating: $0.1) }
     }
 
-    @Test func perfectDay() {
-        let day = sessions(Array(repeating: (48, 5), count: 5)) // 4h
-        #expect(Scoring.dayScore(sessions: day, slips: 0) == 100)
+    @Test func fixedDurationAndDepthCurves() {
+        for (minutes, points) in [(0.0,0.0),(15,3.5),(30,7),(60,14),(90,20),(120,26),(135,28.5),
+                                  (150,31),(180,36),(210,40),(240,44),(270,47),(300,50),(360,50)] {
+            #expect(Scoring.durationPoints(minutes * 60) == points)
+        }
+        for (minutes, points) in [(0.0,0.0),(5,2),(10,5),(15,8),(20,11),(21,11.6),(25,14),
+                                  (30,16),(40,19),(45,20),(90,20)] {
+            #expect(Scoring.stretchPoints(minutes * 60) == points)
+        }
     }
 
-    @Test func longerSessionsScoreHigherForTheSameTime() {
-        #expect(Scoring.dayScore(sessions: sessions([(30, 5), (30, 5), (30, 4)]), slips: 0) == 66)
-        #expect(Scoring.dayScore(sessions: sessions([(40, 5), (40, 5), (10, 4)]), slips: 0) == 71)
+    @Test func qualityScalesOnlyOnceAndCapsAtTwoHours() throws {
+        for (minutes, expected) in [(20.0,12),(30,19),(60,39),(120,76),(240,94),(300,100),(360,100)] {
+            let day = try #require(Scoring.dayBreakdown(sessions: sessions([(minutes,5)]), slips: 0))
+            #expect(day.total == expected)
+            #expect(day.multiplier == min(minutes / 120, 1))
+        }
+        #expect(Scoring.dayScore(sessions: sessions([(30,5),(30,5)]), slips: 0) == 37)
+        #expect(Scoring.dayScore(sessions: sessions([(20,5),(20,5),(20,5)]), slips: 0) == 35)
     }
 
-    @Test(arguments: [(0, 10.0), (4, 6.0), (10, 0.0), (11, -3.0), (13, -9.0)])
-    func slipPoints(slips: Int, expected: Double) {
-        #expect(Scoring.dayBreakdown(sessions: sessions([(45, 5)]), slips: slips)?.distractionPoints == expected)
+    @Test func completionAndQualityWeightActualMinutes() throws {
+        let partial = ScoredSession(seconds: 900, rating: 1, plannedSeconds: 1800)
+        let extended = ScoredSession(seconds: 2700, rating: 5, plannedSeconds: 2700)
+        let result = try #require(Scoring.dayBreakdown(sessions: [partial, extended], slips: 0))
+        #expect(result.completionPoints == 4)
+        #expect(result.ratingPoints == 11.25)
+        #expect(result.deepPoints == 17)
+        #expect(result.total == 35)
+        #expect(Scoring.dayBreakdown(sessions: [partial], slips: 0)?.ratingPoints == 0)
+    }
+
+    @Test func targetChangesProgressButNeverScore() throws {
+        let cal = Calendar.testing
+        let a = date(2026,12,7,10,calendar: cal)
+        let b = date(2026,12,8,10,calendar: cal)
+        var targets = GoalHistory(minutes: 120)
+        targets.setTarget(60, on: b, calendar: cal)
+        let calc = StatsCalculator(calendar: cal, goalSeconds: 7200, goalHistory: targets)
+        let rows = [a,b].map { start in
+            SessionSnapshot(id: UUID(), subjectID: nil, startedAt: start, endedAt: start.addingTimeInterval(3600),
+                            plannedMinutes: 60, focusedSeconds: 3600, completed: true, rating: 5, continuedSlips: 0)
+        }
+        let days = calc.dayMap(rows)
+        let first = try #require(days[cal.startOfDay(for: a)])
+        let second = try #require(days[cal.startOfDay(for: b)])
+        #expect(!first.goalMet && second.goalMet)
+        #expect(first.score == 39 && second.score == first.score)
+    }
+
+    @Test func slipPointsUseRateAndStayBounded() {
+        let hour = sessions([(60,5)])
+        #expect(Scoring.dayBreakdown(sessions: hour, slips: 1)?.distractionPoints == 5)
+        #expect(Scoring.dayBreakdown(sessions: hour + hour, slips: 2)?.distractionPoints == 5)
+        #expect(Scoring.dayBreakdown(sessions: hour, slips: 50)!.distractionPoints > 0)
     }
 
     @Test func unratedSessionsCountAsThree() {
-        #expect(Scoring.dayBreakdown(sessions: sessions([(45, nil)]), slips: 0)?.ratingPoints == 18)
+        #expect(Scoring.dayBreakdown(sessions: sessions([(60, nil)]), slips: 0)?.ratingPoints == 7.5)
     }
 
-    @Test(arguments: [([Double](), 20.0), ([2400.0], 16.0), ([1200.0], 10.1), ([900.0, 1800.0], 6.7)])
-    func pausesLowerDeepFocus(offsets: [Double], expected: Double) {
-        let session = SessionSnapshot(id: UUID(), subjectID: nil, startedAt: .now, endedAt: .now, plannedMinutes: 45,
-                                      focusedSeconds: 2700, completed: true, rating: 5, continuedSlips: 0,
-                                      pauseOffsets: offsets)
-        let points = Scoring.dayBreakdown(sessions: [session.scored], slips: 0)?.deepPoints ?? 0
-        #expect((points * 10).rounded() / 10 == expected)
+    @Test func pausesLowerContinuity() {
+        let split = ScoredSession(seconds: 2700, rating: 5, stretches: [1350,1350], plannedSeconds: 2700)
+        #expect(split.continuity == 0.5)
+        #expect(Scoring.dayBreakdown(sessions: [split,split], slips: 0)?.deepPoints == 12.5)
     }
 
     @Test func emptyDayScoresZero() {
@@ -43,7 +82,7 @@ struct ScoringTests {
     }
 
     @Test func manySlipsNeverGoNegative() {
-        #expect(Scoring.dayScore(sessions: sessions([(5, 1)]), slips: 60) == 0)
+        #expect(Scoring.dayScore(sessions: sessions([(5, 1)]), slips: 60) >= 0)
     }
 
     @Test func weekdayDefaultsAndSingleDayChangesKeepThePast() {
@@ -114,7 +153,7 @@ struct StatsTests {
         let days = calc.dayMap([snapshot(monday, minutes: 60, rating: 5)])
         let week = calc.interval(.weekOfYear, containing: monday)
         let summary = calc.summary(in: week, days: days, today: monday)
-        #expect(summary.score == 70)
+        #expect(summary.score == 39)
         #expect(summary.focusSeconds == 3600)
         #expect(summary.activeDays == 1)
     }
@@ -124,10 +163,10 @@ struct StatsTests {
         let firstUse = date(2026, 12, 10, 9, calendar: calendar)
         let days = calc.dayMap([snapshot(firstUse, minutes: 60, rating: 5)])
         let month = calc.interval(.month, containing: firstUse)
-        #expect(calc.summary(in: month, days: days, today: firstUse).score == 70)
+        #expect(calc.summary(in: month, days: days, today: firstUse).score == 39)
         // A missed day after starting still counts as zero.
         let nextDay = date(2026, 12, 11, 9, calendar: calendar)
-        #expect(calc.summary(in: month, days: days, today: nextDay).score == 35)
+        #expect(calc.summary(in: month, days: days, today: nextDay).score == 20)
     }
 
     @Test func perDayAveragesDivideByEveryCountedDay() {

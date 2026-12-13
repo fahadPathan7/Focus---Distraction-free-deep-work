@@ -5,7 +5,7 @@ import SwiftUI
 final class BreakOverPanelController {
     private var panel: FloatingPanel?
 
-    func show(store: HistoryStore, subjectID: UUID, minutes: Int, breakMinutes: Int,
+    func show(store: HistoryStore, engine: SessionEngine, subjectID: UUID, minutes: Int, breakMinutes: Int,
               focusOptions: [Int], breakOptions: [Int], below other: NSWindow?,
               onStart: @escaping (_ topic: UUID, _ minutes: Int, _ breakMinutes: Int) -> Void) {
         panel?.orderOut(nil)
@@ -16,7 +16,7 @@ final class BreakOverPanelController {
                                      onStart(topic, minutes, rest)
                                  },
                                  onLater: { [weak self] in self?.dismiss() })
-        let panel = FloatingPanel(rootView: view)
+        let panel = FloatingPanel(rootView: view.environment(engine))
         self.panel = panel
         panel.present(at: other.map { .below($0) } ?? .center)
     }
@@ -73,6 +73,10 @@ struct BreakOverView: View {
         }
     }
 
+    private func start() {
+        if let selectedTopic { onStart(selectedTopic, minutes, breakMinutes) }
+    }
+
     var body: some View {
         VStack(spacing: Spacing.l) {
             Image(systemName: "bell.fill")
@@ -93,6 +97,8 @@ struct BreakOverView: View {
             TopicMenu(title: "Next topic", subjects: store.activeSubjects,
                       selection: Binding(get: { selectedTopic }, set: { topic = $0 }))
 
+            IntentionField(onStart: start)
+
             row("Length") {
                 LengthPicker(selection: $length, presets: focusOptions, showsCustom: false)
             }
@@ -109,9 +115,7 @@ struct BreakOverView: View {
                 .help("Close (Esc)")
                 .handCursor()
 
-                Button {
-                    if let selectedTopic { onStart(selectedTopic, minutes, breakMinutes) }
-                } label: {
+                Button(action: start) {
                     Text("Start \(selectedTopic.map(store.subjectName) ?? "Focus")")
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)

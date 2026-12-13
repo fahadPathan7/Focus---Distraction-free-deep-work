@@ -139,7 +139,12 @@ private struct SessionRow: View {
             } label: {
                 HStack(spacing: Spacing.s) {
                     SubjectDot(color: legend.color)
-                    Text(store.topicNames(session.topics)).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.topicNames(session.topics)).lineLimit(1)
+                        if let intention = session.intention {
+                            Text(intention).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -214,6 +219,7 @@ private struct RatingDots: View {
 // MARK: - Week / Month
 
 struct PeriodStatsView: View {
+    @Environment(Preferences.self) private var prefs
     @Environment(StatsModel.self) private var model
     @Environment(HistoryStore.self) private var store
 
@@ -221,7 +227,14 @@ struct PeriodStatsView: View {
         let interval = model.interval
         let series = model.series(interval)
         let summary = model.summary(interval)
-        let previous = model.previousInterval.map { model.summary($0) }
+        let weekly = model.section == .week
+        let targets = weekly ? prefs.weeklyTopics.seconds(on: interval.start) : [:]
+        let previous = model.previousInterval.map { prior in
+            if weekly, interval.start <= StudyDay.today, StudyDay.today < interval.end {
+                return model.calculator.previousWeekToDate(store.snapshots, now: .now)
+            }
+            return model.summary(prior)
+        }
 
         VStack(alignment: .leading, spacing: Spacing.xl) {
             HeroSummary(summary: summary,
@@ -239,6 +252,9 @@ struct PeriodStatsView: View {
                 }
             }
 
+            if !targets.isEmpty {
+                WeeklyTopicCard(targets: targets, actual: summary.bySubject, canEdit: model.isAtToday)
+            }
             if summary.sessions == 0 {
                 ContentUnavailableView("No sessions \(model.section == .week ? "this week" : "this month")",
                                        systemImage: "calendar",
@@ -252,8 +268,10 @@ struct PeriodStatsView: View {
                 }
                 .card()
 
-                TopicTimeCard(bySubject: summary.bySubject,
-                              note: "active \(summary.activeDays) of \(series.filter { $0.day <= StudyDay.today }.count) days")
+                if targets.isEmpty {
+                    TopicTimeCard(bySubject: summary.bySubject,
+                                  note: "active \(summary.activeDays) of \(series.filter { $0.day <= StudyDay.today }.count) days")
+                }
             }
         }
     }

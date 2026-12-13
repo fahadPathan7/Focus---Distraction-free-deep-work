@@ -6,8 +6,24 @@ import Testing
 struct SessionEngineTests {
     let subject = UUID()
 
+    @Test func intentionIsLimitedAndUsedOnce() {
+        let h = EngineHarness()
+        let limit = String(repeating: "👩🏽‍💻", count: 30)
+        h.engine.nextIntention = limit + "extra"
+        #expect(h.engine.nextIntention == limit)
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        #expect(h.engine.nextIntention.isEmpty)
+        h.clock.advance(1500)
+        h.engine.tick()
+        #expect(h.recorder.recorded.first?.intention == limit)
+        h.engine.nextIntention = "  \n  "
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        #expect(h.engine.focusRun?.intention == nil)
+    }
+
     @Test func longPauseRestoresPausedWithoutCountingDowntime() throws {
         let h = EngineHarness()
+        h.engine.nextIntention = " Review notes "
         h.engine.startFocus(subjectID: subject, minutes: 25)
         h.clock.advance(420)
         h.engine.pause()
@@ -18,6 +34,7 @@ struct SessionEngineTests {
         #expect(info.isPaused)
         #expect(info.focusedSeconds == 420)
         reopened.resolveRecovery(resume: true)
+        #expect(reopened.focusRun?.intention == "Review notes")
         #expect(reopened.focusRun?.isPaused == true)
         #expect(reopened.nextTickDate(at: h.clock.now) == nil)
         reopened.resume()
@@ -342,4 +359,30 @@ struct SessionEngineTests {
         h.engine.tick()
         #expect(h.recorder.recorded.first?.pauseOffsets == expected)
     }
+}
+
+import SwiftUI
+import SwiftData
+
+@Test @MainActor func idleReturnStartsWithoutIntention() async throws {
+    let h = EngineHarness()
+    let db = try Persistence.makeContainer(inMemory: true)
+    let store = HistoryStore(context: db.mainContext)
+    let topic = try #require(store.addSubject(name: "Study"))
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let view = IdleView().environment(h.engine).environment(store)
+        .environment(Preferences(defaults: defaults)).environment(PopoverClock()).frame(width: 320)
+    let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+    window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+    window.makeKeyAndOrderFront(nil)
+    defer { window.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(!(window.firstResponder is NSTextView))
+    let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    window.sendEvent(event)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(h.engine.focusRun?.subjectID == topic.id)
+    #expect(h.engine.focusRun?.intention == nil)
 }

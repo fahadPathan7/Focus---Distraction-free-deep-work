@@ -33,7 +33,7 @@ final class NotificationScheduler: NSObject, EngineNotifying, UNUserNotification
         content.title = "Focus session complete"
         let description = run.topics.changes.isEmpty ? subjectName(run.subjectID) : "focus"
         content.body = "Nice work. \(run.plannedMinutes) minutes of \(description)."
-            + (hasBreak() ? " Time for a break." : "")
+            + ((run.originalBreak.map { $0 > 0 } ?? hasBreak()) ? " Time for a break." : "")
         content.interruptionLevel = .timeSensitive
         add(ID.focus, content, at: date)
     }

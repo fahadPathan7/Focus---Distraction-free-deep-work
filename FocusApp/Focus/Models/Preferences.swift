@@ -21,6 +21,7 @@ nonisolated struct HotKeyCombo: Codable, Equatable, Sendable {
 nonisolated struct SettingsBackup: Codable, Equatable, Sendable {
     var goals: HabitBook
     var targets: GoalHistory
+    var weeklyTopics: WeeklyTargets?
 
     /// The settings kept in a weekly copy; nil for an older copy without them.
     static func read(from folder: URL) -> SettingsBackup? {
@@ -34,6 +35,7 @@ nonisolated struct SettingsBackup: Codable, Equatable, Sendable {
 final class Preferences {
     @ObservationIgnored private let defaults: UserDefaults
 
+    var weeklyTopics: WeeklyTargets { didSet { store(weeklyTopics, Keys.weeklyTopics) } }
     private(set) var goalHistory: GoalHistory { didSet { store(goalHistory, Keys.goalHistory) } }
     /// The five focus-length boxes in Settings (each editable), shown as the popover's length buttons.
     var focusPresets: [Int] { didSet { defaults.set(focusPresets, forKey: Keys.focusPresets) } }
@@ -93,13 +95,14 @@ final class Preferences {
     // MARK: Weekly copies
 
     /// The goals and targets for a weekly copy. They live here, outside the history file the copy takes.
-    var settingsForBackup: SettingsBackup { SettingsBackup(goals: habitBook, targets: goalHistory) }
+    var settingsForBackup: SettingsBackup { SettingsBackup(goals: habitBook, targets: goalHistory, weeklyTopics: weeklyTopics) }
 
     /// Puts back the goals and targets of a weekly copy, each only where nothing recorded here would be lost:
     /// a copy is up to a week old, and the history file is what gets damaged.
     func restore(from backup: SettingsBackup?) {
         guard let backup else { return }
         if habitBook.isFresh() { habitBook = backup.goals }
+        if weeklyTopics.isEmpty, let saved = backup.weeklyTopics { weeklyTopics = saved }
         if goalHistory.isFresh { goalHistory = backup.targets }
     }
 
@@ -158,6 +161,7 @@ final class Preferences {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        weeklyTopics = Self.load(WeeklyTargets.self, Keys.weeklyTopics, defaults) ?? WeeklyTargets()
         let goal = defaults.object(forKey: Keys.dailyGoal) as? Int ?? 180
         // Days recorded before targets were kept per day get the current one.
         let history = Self.load(GoalHistory.self, Keys.goalHistory, defaults) ?? GoalHistory(minutes: goal)
@@ -224,6 +228,7 @@ final class Preferences {
     }
 
     private enum Keys {
+        static let weeklyTopics = "pref.weeklyTopics"
         static let habits = "pref.habits"
         static let goalReminderOn = "pref.goalReminderOn"
         static let goalReminderMinutes = "pref.goalReminderMinutes"

@@ -127,7 +127,12 @@ final class HistoryStore: SessionRecorder {
         let session = FocusSession(id: s.id, subject: subjectModel(s.subjectID), startedAt: s.startedAt,
                                    endedAt: s.endedAt, plannedMinutes: s.plannedMinutes,
                                    focusedSeconds: s.focusedSeconds, completed: s.completed)
-        if !s.pauseOffsets.isEmpty { session.pauseData = try? JSONEncoder().encode(s.pauseOffsets) }
+        session.intention = s.intention
+        if let gaps = s.gaps {
+            session.pauseData = try? JSONEncoder().encode(PauseHistory(offsets: s.pauseOffsets, gaps: gaps))
+        } else if !s.pauseOffsets.isEmpty {
+            session.pauseData = try? JSONEncoder().encode(s.pauseOffsets)
+        }
         if !s.topicChanges.isEmpty { session.topicData = try? JSONEncoder().encode(s.topicChanges) }
         context.insert(session)
         for slip in s.slips {
@@ -139,6 +144,22 @@ final class HistoryStore: SessionRecorder {
         }
         guard save() else { return }
         insert(session.snapshot)
+    }
+
+    // Take the completed row out of stats until the extended run finishes.
+    // Read the latest topics in case they were corrected in the rating window.
+    func reopenSession(id: UUID) -> TopicTimeline? {
+        guard let session = sessionModel(id), session.completed, session.rating == nil,
+              let index = snapshots.firstIndex(where: { $0.id == id }) else { return nil }
+        let topics = session.snapshot.topics
+        context.delete(session)
+        do { try context.save() } catch {
+            context.rollback()
+            return nil
+        }
+        remove(at: index)
+        revision += 1
+        return topics
     }
 
     func deleteSession(id: UUID) {

@@ -36,6 +36,8 @@ enum SnapshotRunner {
         let engine = env.engine
         let now = Date()
         let math = subjects[0]
+        env.prefs.weeklyTopics.set(math, minutes: 300, on: StudyDay.today)
+        env.prefs.weeklyTopics.set(subjects[2], minutes: 120, on: StudyDay.today)
 
         func run(_ minutesAgo: Double, paused: Bool = false) -> FocusRun {
             let start = now.addingTimeInterval(-minutesAgo * 60)
@@ -43,7 +45,8 @@ enum SnapshotRunner {
                             runningSince: paused ? nil : start, accumulated: paused ? minutesAgo * 60 : 0)
         }
 
-        let pending = PendingRating(sessionID: UUID(), subjectID: math, focusedSeconds: 2700, continuedSlips: 1, completed: true)
+        let finished = run(45)
+        let pending = PendingRating(sessionID: finished.sessionID, subjectID: math, focusedSeconds: 2700, continuedSlips: 1, completed: true, resumable: finished)
         var jobs: [Job] = [
             Job(name: "popover-topic-choices") {
                 AnyView(env.inject(FocusingView(run: run(12.75), showsTopicChoices: true)).frame(width: 320))
@@ -59,12 +62,12 @@ enum SnapshotRunner {
                 engine.debugSet(phase: .idle, undo: UndoInfo(run: run(18), recorded: true, focusedSeconds: 1080,
                                                             expiresAt: now.addingTimeInterval(60)))
             }) { AnyView(env.inject(PopoverRootView())) },
-            Job(name: "rating", prepare: { engine.debugSet(phase: .idle) }) {
-                AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10) { _ in })
+            Job(name: "rating", prepare: { engine.debugSet(phase: .idle, pendingRating: pending) }) {
+                AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10, engine: engine) { _ in })
             },
             Job(name: "break-over") {
                 AnyView(BreakOverView(store: env.store, subjectID: math, focusOptions: [20, 30, 45, 50, 60], breakOptions: [5, 10, 15, 20, 30],
-                                      minutes: 50, breakMinutes: 10, onStart: { _, _, _ in }, onLater: {}))
+                                      minutes: 50, breakMinutes: 10, onStart: { _, _, _ in }, onLater: {}).environment(engine))
             },
             Job(name: "warning") {
                 AnyView(WarningView(appName: "WhatsApp", subtitle: "32 min left · Math", onGoBack: {}, onContinue: {}, onPurpose: {}))
@@ -226,6 +229,10 @@ enum SnapshotRunner {
 
         var queue: [(Job, NSAppearance.Name)] = []
         for job in jobs { for appearance in [NSAppearance.Name.aqua, .darkAqua] { queue.append((job, appearance)) } }
+        if let selection = ProcessInfo.processInfo.environment["FOCUS_SNAPSHOT_NAMES"] {
+            let names = selection.components(separatedBy: ",")
+            queue = queue.filter { names.contains($0.0.name) }
+        }
         renderNext(queue[...], into: directory)
     }
 

@@ -7,9 +7,12 @@ final class RatingPanelController {
     /// The visible rating panel, if any (other panels stack below it).
     var visibleWindow: NSWindow? { panel }
 
-    func show(pending: PendingRating, subjectName: String, breakMinutes: Int?, onRate: @escaping (Int?) -> Void) {
+    func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?, onRate: @escaping (Int?) -> Void) {
         panel?.orderOut(nil)
-        let view = RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes) { [weak self] rating in
+        let view = RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes,
+                              engine: engine, onExtend: { [weak self] minutes in
+            if engine.extend(sessionID: pending.sessionID, minutes: minutes) { self?.close() }
+        }) { [weak self] rating in
             onRate(rating)
             self?.close()
         }
@@ -29,6 +32,8 @@ struct RatingView: View {
     var subjectName: String
     /// Set when a break started as this session ended.
     var breakMinutes: Int? = nil
+    var engine: SessionEngine
+    var onExtend: (Int) -> Void = { _ in }
     var onRate: (Int?) -> Void
 
     @State private var hovered: Int?
@@ -38,7 +43,7 @@ struct RatingView: View {
     var body: some View {
         VStack(spacing: Spacing.l) {
             if let breakMinutes {
-                Label("Session complete · your \(breakMinutes)-min break has started", systemImage: "cup.and.saucer.fill")
+                Label("Your \(breakMinutes)-min break has started", systemImage: "cup.and.saucer.fill")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Color.breakTint)
                     .padding(.horizontal, Spacing.m)
@@ -46,13 +51,33 @@ struct RatingView: View {
                     .background(Color.breakTint.opacity(0.14), in: Capsule())
             }
             VStack(spacing: Spacing.xs) {
-                Text(pending.completed ? "Nice work. How focused were you?" : "How focused were you?")
+                Text(pending.completed ? "Session complete" : "Session stopped")
                     .font(.title3.weight(.semibold))
                 Text(subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
 
+            if let intention = pending.intention {
+                Text(intention).font(.callout.weight(.medium))
+            }
+            if let end = pending.resumable?.endsAt {
+                TimelineView(.explicit([end, end.addingTimeInterval(SessionEngine.extensionWindow)])) { context in
+                    let options = engine.extensionOptions(for: pending.sessionID, at: max(context.date, Date.now))
+                    if !options.isEmpty {
+                        HStack(spacing: Spacing.s) {
+                            Text("Continue focusing?").font(.callout).foregroundStyle(.secondary)
+                            ForEach(options, id: \.self) { minutes in
+                                Button("+\(minutes) min") { onExtend(minutes) }
+                                    .buttonStyle(.glass)
+                                    .handCursor()
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text("How focused were you?").font(.headline)
             HStack(spacing: Spacing.s) {
                 ForEach(1...5, id: \.self) { value in
                     option(value)

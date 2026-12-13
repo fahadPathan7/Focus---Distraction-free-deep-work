@@ -300,7 +300,7 @@ final class AppEnvironment {
         let breakMinutes = engine.breakRun.map { Int(($0.duration / 60).rounded()) }
         let topics = store.snapshots.first(where: { $0.id == pending.sessionID })?.topics
         let name = topics.map(store.topicNames) ?? store.subjectName(pending.subjectID)
-        ratingPanel.show(pending: pending, subjectName: name,
+        ratingPanel.show(engine: engine, pending: pending, subjectName: name,
                          breakMinutes: breakMinutes) { rating in
             engine.rate(rating)
         }
@@ -312,7 +312,7 @@ final class AppEnvironment {
         let minutes = prefs.lastSessionMinutes
         let engine = engine
         let prefs = prefs
-        breakOverPanel.show(store: store, subjectID: subjectID,
+        breakOverPanel.show(store: store, engine: engine, subjectID: subjectID,
                             minutes: minutes, breakMinutes: prefs.lastBreakMinutes,
                             focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
                             below: ratingPanel.visibleWindow) { topic, minutes, breakMinutes in

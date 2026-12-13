@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 enum StatsSection: String, CaseIterable, Identifiable {
-    case today, week, month, year, goals, records
+    case today, week, month, year, goals, records, insights
 
     /// A line is drawn above these in the sidebar.
     var startsGroup: Bool { self == .goals || self == .records }
@@ -16,6 +16,7 @@ enum StatsSection: String, CaseIterable, Identifiable {
         case .month: "Month"
         case .year: "Year"
         case .records: "Records"
+        case .insights: "Insights"
         case .goals: "Goals"
         }
     }
@@ -27,6 +28,7 @@ enum StatsSection: String, CaseIterable, Identifiable {
         case .month: "calendar"
         case .year: "square.grid.4x3.fill"
         case .records: "trophy"
+        case .insights: "chart.bar.xaxis"
         case .goals: "checklist"
         }
     }
@@ -82,7 +84,7 @@ final class StatsModel {
         case .week: .weekOfYear
         case .month, .goals: .month
         case .year: .year
-        case .records: nil
+        case .records, .insights: nil
         }
     }
 

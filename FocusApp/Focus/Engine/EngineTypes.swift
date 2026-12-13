@@ -39,7 +39,7 @@ nonisolated struct TopicTimeline: Equatable, Sendable {
     }
 }
 
-nonisolated struct SlipDraft: Codable, Equatable, Sendable {
+nonisolated struct SlipDraft: Codable, Hashable, Sendable {
     var id = UUID()
     var at: Date
     var kind: SlipKind
@@ -47,6 +47,17 @@ nonisolated struct SlipDraft: Codable, Equatable, Sendable {
     var continued: Bool
     /// "I need this": allowed for study, so it isn't a slip.
     var needed: Bool?
+}
+
+// Even a brief pause moves focused minutes into a different clock hour.
+nonisolated struct FocusGap: Codable, Hashable, Sendable {
+    var offset: Double
+    var duration: Double
+}
+
+nonisolated struct PauseHistory: Codable {
+    var offsets: [Double]
+    var gaps: [FocusGap]
 }
 
 /// A focus session in progress. Time is derived from dates, never from counting ticks,
@@ -65,6 +76,10 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     var pausedAt: Date?
     var pauseOffsets: [Double]?
     var topicChanges: [TopicChange]?
+    var intention: String?
+    var extendedMinutes: Int?
+    var originalBreak: Int?
+    var gaps: [FocusGap]?
     var topics: TopicTimeline { TopicTimeline(initialSubjectID: subjectID, changes: topicChanges ?? []) }
     var currentSubjectID: UUID { topics.latestSubjectID ?? subjectID }
     /// Pauses shorter than this don't break concentration (misclicks, a sip of water).
@@ -72,7 +87,9 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
 
     /// Notes a break in concentration after `focused` seconds, if the interruption was long enough.
     mutating func noteInterruption(from start: Date, to end: Date, at focused: Double) {
-        guard end.timeIntervalSince(start) >= Self.pauseAllowance, focused > 0 else { return }
+        let duration = end.timeIntervalSince(start)
+        if duration > 0 { gaps?.append(FocusGap(offset: focused, duration: duration)) }
+        guard duration >= Self.pauseAllowance, focused > 0 else { return }
         pauseOffsets = (pauseOffsets ?? []) + [focused]
     }
 
@@ -102,7 +119,7 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
         FinishedSession(id: sessionID, subjectID: subjectID, startedAt: startedAt, endedAt: endedAt,
                         plannedMinutes: plannedMinutes, focusedSeconds: focused,
                         completed: completed, slips: slips, pauseOffsets: pauseOffsets ?? [],
-                        topicChanges: topics.changes.filter { $0.offset < focused })
+                        topicChanges: topics.changes.filter { $0.offset < focused }, intention: intention, gaps: gaps)
     }
 }
 
@@ -135,6 +152,8 @@ nonisolated struct PendingRating: Codable, Equatable, Sendable {
     var focusedSeconds: Double
     var continuedSlips: Int
     var completed: Bool
+    var resumable: FocusRun?
+    var intention: String?
 }
 
 nonisolated struct UndoInfo: Equatable, Sendable {
@@ -156,6 +175,8 @@ nonisolated struct FinishedSession: Equatable, Sendable {
     var slips: [SlipDraft]
     var pauseOffsets: [Double] = []
     var topicChanges: [TopicChange] = []
+    var intention: String?
+    var gaps: [FocusGap]?
 }
 
 nonisolated struct PersistedEngineState: Codable, Equatable, Sendable {
@@ -192,6 +213,7 @@ final class SystemClock: AppClock {
 
 protocol SessionRecorder: AnyObject {
     func record(_ session: FinishedSession)
+    func reopenSession(id: UUID) -> TopicTimeline?
     func deleteSession(id: UUID)
     func setRating(_ rating: Int, sessionID: UUID)
 }

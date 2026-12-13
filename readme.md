@@ -41,13 +41,18 @@ They talk over a tiny local HTTP server that Focus.app runs on `127.0.0.1` (loca
 - The user **picks a topic** from their own editable list before starting. The last topic is preselected, and the Start button shows the selected topic.
 - Choose a topic from the menu on the running timer to correct it immediately. Sessions with previously saved topic segments still show those segments.
 - **Stopping early is allowed freely** (one click, no confirmation). A 5-second **"Session stopped · Undo"** toast protects against misclicks. The session is saved as **incomplete**. Sessions stopped before 5 minutes of focus aren't saved.
-- Pause/resume is available. Paused time is not counted as focus time. A pause of **1 minute or more** (including time the app was closed mid-session) breaks the unbroken stretch and lowers the deep focus points.
+- Pause/resume is available. Paused time is not counted as focus time. A pause of **1 minute or more** (including time the app was closed mid-session) breaks the unbroken stretch and can lower deep focus points.
 
 ### Breaks
 - **Gentle reminder**: notification + soft chime when a focus session ends and when the break ends, plus a floating panel each time (notifications are easy to miss):
   - Session end → the rating panel, headed "Session complete · your 10-min break has started".
   - Break end → a "Break's over" panel with a **Next topic** picker and **Length** and **Break after** buttons (preselected to what you just used), **Start Focus** (Return) and **Not Now** (Esc). It stays until you choose; it stacks below an unanswered rating panel and closes by itself if you start a session another way.
 - The user starts the next session themselves. "Skip break" is available.
+
+### Session intentions and extensions
+- Choose **Add intention** before starting, including from the break and break-end panels. The optional 30-character note appears during focus and in the session list. A new session starts with a blank intention.
+- During the first 60 seconds after natural completion, choose **+5**, **+10** or **+15 min** in the rating panel. The total extension allowance is 15 minutes. Rating, skipping, starting another session or stopping manually closes the offer.
+- Continuing cancels the break, excludes the time spent deciding and keeps the original session, topic history, intention, pauses and responses. The full original break starts after the extended session ends.
 
 ### After each session
 - A small panel asks for a **focus rating 1–5**. One click or key (1–5). Esc skips (rating left empty).
@@ -72,15 +77,17 @@ Only during a focus session:
 - The menu bar popover shows a **progress ring** for today.
 
 ### Scoring ("how good am I doing")
-**Day score (0–100)**, the same yardstick every day:
+**Day score (0–100)** uses the same fixed scale for every study day. It is calculated from saved sessions, including earlier history. Daily and weekly targets only affect progress tracking.
 
 | Part | Points | Rule |
-|---|---|---|
-| Focus time | 40 | `40 × focus time ÷ 4 h`, at most 40 |
-| Rating | 30 | `30 × average rating ÷ 5`, weighted by session length; unrated = 3 |
-| Deep focus | 20 | `20 × typical unbroken stretch ÷ 45 min`, weighted by length; each stretch capped at 45 min. A pause of 1 minute or more splits a session into stretches |
-| Distraction-free | 10 | `10 − 1 per slip`; beyond 10 slips, each extra slip takes 3 points off the total |
+|---|---:|---|
+| Focus duration | 50 | Successive hours earn 14, 12, 10, 8 and 6 points. Partial hours earn proportional credit. Time beyond five hours adds no duration points. |
+| Deep focus | 20 | Uninterrupted stretches of 0, 5, 10, 15, 20, 25, 30, 40 and 45 minutes earn 0, 2, 5, 8, 11, 14, 16, 19 and 20 points respectively. Interpolate between levels, cap at 20 and average by stretch duration. |
+| Rating | 15 | Subtract 1 from the minute-weighted rating and multiply by 3.75. Unrated minutes use 3/5. |
+| Distraction-free | 10 | 10 divided by one plus slips per focused hour |
+| Completion | 5 | 5 times total focus divided by total planned time across saved sessions, including extensions and early stops, capped at 5 |
 
+- Add the last four rows for the quality subtotal. Multiply it by the fraction of two focused hours reached, up to 100%. Add duration points and round only the final score.
 - The total is kept within 0–100. A day without sessions scores 0.
 - **Week, month and year score** = average of the day scores. Days with no sessions count as 0, except days before you first used the app.
 - Focus time includes incomplete sessions (time actually spent focusing).
@@ -108,6 +115,13 @@ Only during a focus session:
 - Stats → Goals: today, this week, the month's average with its number of perfect (100%) days, the year's average, and a month calendar (click a day to see it; green = 100%, orange = more than half, red = half or fewer on a closed day, grey = today below that or untracked; "–" on a day with no goals). With no goals at all it shows a short note and a button to Settings → Goals.
 - One evening reminder (default 10 PM, can be changed or turned off), only if something is unticked.
 - Stored in the app's settings (UserDefaults); "Reset all data" clears the ticks. The weekly backup keeps a copy (§5, Automatic backups) and Settings → Data exports them as CSV.
+
+### Weekly targets and insights
+- Set optional weekly targets under **Settings → Topics** in 30-minute steps. Step down to None to disable a target. Changes apply from the current study week onward. Weekly targets do not change the day score. Hover over a topic before starting to see saved progress.
+- **Stats → Week** shows weekly topic progress. Each topic contributes up to its own target to the progress total. The summary compares the current week with saved sessions through the same local time last week. Earlier weeks use full weeks.
+- **Stats → Insights** covers 7, 30 or 90 study days or all history. Sessions split at local hour boundaries. Exact pause lengths are stored for new sessions. Legacy sessions with unknown pause lengths use estimates. Recommendations need 60 focused minutes across two dates with at least 30 minutes from two or more rated sessions.
+- Hourly scores use a separate 10-point scale. Each hour earns up to 4 points for minute-weighted rating, 2 for continuity, 1 for the share of minutes in completed sessions, 1 divided by one plus slips per hour, and 2 for average time in that hour per active date (full credit at 45 minutes).
+- The distraction report groups recorded responses by app or site. A slip means Continue anyway. Repeat visits after an allowance are not tracked. Rates use total focused hours. The weekly chart includes empty weeks and clips each week to the selected date range.
 
 ### Stats window
 - A fixed **980 × 700** window (like Settings, not resizable); longer pages scroll.
@@ -213,7 +227,7 @@ The width stays stable (monospaced digits), so nothing jumps in the menu bar.
 - It fades in, and auto-dismisses if the user switches back on their own.
 
 ### 4.5 Stats window (fixed 980 × 700; longer pages scroll)
-- **Sidebar** (`NavigationSplitView`): Today · Week · Month · Year | Goals | Records (lines separate the three groups).
+- **Sidebar** (`NavigationSplitView`): Today · Week · Month · Year | Goals | Records · Insights (lines separate the three groups).
 - **Toolbar:** period title ("Dec 1 – 7, 2026") with ‹ › arrows and a "Today" button.
 - **Summary cards:** see §2 for each section's layout; deltas vs the previous period show "▲ 12%" in green or "▼ 5%" in secondary (never red).
 - **Charts (Swift Charts):**

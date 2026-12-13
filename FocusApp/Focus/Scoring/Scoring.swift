@@ -17,6 +17,9 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     /// Times the user said "I need this" for study (not slips).
     var neededCount = 0
     var topicChanges: [TopicChange] = []
+    var intention: String?
+    var responses: [SlipDraft] = []
+    var gaps: [FocusGap]?
     var topics: TopicTimeline { TopicTimeline(initialSubjectID: subjectID, changes: topicChanges) }
 
     /// Lengths of the unbroken pieces of the session.
@@ -25,7 +28,7 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
         return zip(cuts.dropFirst(), cuts).map(-).filter { $0 > 0 }
     }
 
-    var scored: ScoredSession { ScoredSession(seconds: focusedSeconds, rating: rating, stretches: stretches) }
+    var scored: ScoredSession { ScoredSession(seconds: focusedSeconds, rating: rating, stretches: stretches, plannedSeconds: Double(plannedMinutes * 60)) }
 }
 
 /// A study day runs from 4 AM to 4 AM, so a late night counts for the day it began on.
@@ -50,50 +53,73 @@ nonisolated struct ScoredSession: Hashable, Sendable {
     var rating: Int?
     /// Unbroken pieces; `nil` means the whole session was one.
     var stretches: [Double]? = nil
+    var plannedSeconds: Double? = nil
+
+    /// A completed short session can earn full continuity. Beyond 45 minutes
+    /// each uninterrupted stretch has already met the reference length.
+    var continuity: Double {
+        let reference = max(1, min(2700, plannedSeconds ?? seconds))
+        let weighted = (stretches ?? [seconds]).reduce(0.0) { $0 + $1 * min(1, $1 / reference) }
+        return min(1, weighted / max(seconds, 1))
+    }
 }
 
-/// Score formulas. See readme §2 "Scoring". The daily target is not part of the score.
 nonisolated enum Scoring {
-    /// Rating used when a session wasn't rated.
     static let neutralRating = 3.0
-    /// Focus time that earns the full time points, the same every day.
-    static let fullDaySeconds: Double = 4 * 3600
-    /// Session length that earns the full deep-focus points.
-    static let deepSessionSeconds: Double = 45 * 60
-    static let freeSlips = 10
+    // Minutes and points. Interpolate between knots, then cap at the last one.
+    static let durationCurve: [(Double, Double)] = [
+        (0, 0), (60, 14), (120, 26), (180, 36), (240, 44), (300, 50)
+    ]
+    static let stretchCurve: [(Double, Double)] = [
+        (0, 0), (5, 2), (10, 5), (15, 8), (20, 11),
+        (25, 14), (30, 16), (40, 19), (45, 20)
+    ]
 
-    /// Up to 40 for focus time, 30 for rating, 20 for deep focus, 10 for staying distraction-free.
-    struct DayBreakdown: Equatable, Sendable {
-        var focusSeconds: Double
-        /// 1…5, longer sessions count more.
-        var averageRating: Double
-        /// Typical unbroken stretch (each capped at 45 minutes), longer ones count more.
-        var deepSeconds: Double
-        var slips: Int
-
-        var timePoints: Double { 40 * min(1, focusSeconds / Scoring.fullDaySeconds) }
-        var ratingPoints: Double { 30 * (averageRating / 5) }
-        var deepPoints: Double { 20 * min(1, deepSeconds / Scoring.deepSessionSeconds) }
-        /// 10, minus 1 per slip; beyond 10 slips each extra one costs 3 points of the total.
-        var distractionPoints: Double {
-            Double(slips <= Scoring.freeSlips ? Scoring.freeSlips - slips : -3 * (slips - Scoring.freeSlips))
+    private static func interpolate(_ seconds: Double, curve: [(Double, Double)]) -> Double {
+        let minutes = max(0, seconds) / 60
+        var previous = (0.0, 0.0)
+        for (limit, points) in curve.dropFirst() {
+            if minutes <= limit {
+                return previous.1 + (points - previous.1) * (minutes - previous.0) / (limit - previous.0)
+            }
+            previous = (limit, points)
         }
-        var total: Int {
-            min(100, max(0, Int((timePoints + ratingPoints + deepPoints + distractionPoints).rounded())))
-        }
+        return previous.1
     }
 
-    /// Nil for a day without sessions.
+    static func durationPoints(_ seconds: Double) -> Double { interpolate(seconds, curve: durationCurve) }
+    static func stretchPoints(_ seconds: Double) -> Double { interpolate(seconds, curve: stretchCurve) }
+
+    struct DayBreakdown: Equatable, Sendable {
+        let focusSeconds: Double
+        let plannedSeconds: Double
+        let averageRating: Double
+        let deepPoints: Double
+        let slips: Int
+
+        var timePoints: Double { durationPoints(focusSeconds) }
+        var ratingPoints: Double { 15 * (averageRating - 1) / 4 }
+        var slipRate: Double { Double(slips) * 3600 / focusSeconds }
+        var distractionPoints: Double { 10 / (1 + slipRate) }
+        var completion: Double { min(1, focusSeconds / plannedSeconds) }
+        var completionPoints: Double { 5 * completion }
+        var quality: Double { deepPoints + ratingPoints + distractionPoints + completionPoints }
+        var multiplier: Double { min(1, focusSeconds / 7200) }
+        var total: Int { min(100, max(0, Int((timePoints + quality * multiplier).rounded()))) }
+    }
+
     static func dayBreakdown(sessions: [ScoredSession], slips: Int) -> DayBreakdown? {
         let total = sessions.map(\.seconds).reduce(0, +)
         guard total > 0 else { return nil }
-        let rating = sessions.map { ($0.rating.map(Double.init) ?? neutralRating) * $0.seconds }.reduce(0, +) / total
-        let stretches = sessions.flatMap { $0.stretches ?? [$0.seconds] }
-        let deep = stretches.map { min($0, deepSessionSeconds) * $0 }.reduce(0, +) / total
-        return DayBreakdown(focusSeconds: total, averageRating: rating, deepSeconds: deep, slips: slips)
+        let planned = sessions.reduce(0.0) { $0 + ($1.plannedSeconds ?? $1.seconds) }
+        let rating = sessions.reduce(0.0) { $0 + ($1.rating.map(Double.init) ?? neutralRating) * $1.seconds }
+        let deep = sessions.reduce(0.0) { sum, session in
+            (session.stretches ?? [session.seconds]).reduce(sum) { $0 + $1 * stretchPoints($1) }
+        }
+        return DayBreakdown(focusSeconds: total, plannedSeconds: planned > 0 ? planned : total,
+                            averageRating: rating / total, deepPoints: deep / total, slips: slips)
     }
 
-    /// A day without sessions scores 0.
     static func dayScore(sessions: [ScoredSession], slips: Int) -> Int {
         dayBreakdown(sessions: sessions, slips: slips)?.total ?? 0
     }

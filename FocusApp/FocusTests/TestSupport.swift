@@ -13,6 +13,11 @@ final class FakeRecorder: SessionRecorder {
     var ratings: [UUID: Int] = [:]
 
     func record(_ session: FinishedSession) { recorded.append(session) }
+    func reopenSession(id: UUID) -> TopicTimeline? {
+        guard let session = recorded.first(where: { $0.id == id }) else { return nil }
+        deleteSession(id: id)
+        return TopicTimeline(initialSubjectID: session.subjectID, changes: session.topicChanges)
+    }
     func deleteSession(id: UUID) {
         deleted.append(id)
         recorded.removeAll { $0.id == id }

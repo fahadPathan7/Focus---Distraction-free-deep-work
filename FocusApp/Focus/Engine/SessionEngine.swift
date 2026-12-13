@@ -11,6 +11,16 @@ final class SessionEngine {
     static let undoWindow: TimeInterval = 5
     static let overdueThreshold: TimeInterval = 60
 
+    static let intentionLimit = 30
+    private var intentionDraft = ""
+    var nextIntention: String {
+        get { intentionDraft }
+        set {
+            intentionDraft = String(newValue.prefix(Self.intentionLimit))
+                .replacingOccurrences(of: #"\R"#, with: " ", options: .regularExpression)
+        }
+    }
+
     private(set) var phase: EnginePhase = .idle
     private(set) var pendingRating: PendingRating?
     private(set) var undo: UndoInfo?
@@ -62,10 +72,14 @@ final class SessionEngine {
 
     func startFocus(subjectID: UUID, minutes: Int) {
         finalizeUndo()
+        pendingRating?.resumable = nil
         let now = clock.now
+        let intention = nextIntention.trimmingCharacters(in: .whitespacesAndNewlines)
+        nextIntention = ""
         let run = FocusRun(sessionID: UUID(), subjectID: subjectID,
                            plannedSeconds: Double(max(1, minutes) * 60),
-                           startedAt: now, runningSince: now, accumulated: 0)
+                           startedAt: now, runningSince: now, accumulated: 0,
+                           intention: intention.isEmpty ? nil : intention, gaps: [])
         notifier.cancelAll()
         phase = .focusing(run)
         if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
@@ -147,6 +161,37 @@ final class SessionEngine {
         changed()
     }
 
+    static let extensionWindow: TimeInterval = 60
+
+    func extensionOptions(for id: UUID, at now: Date) -> [Int] {
+        guard let pending = pendingRating, pending.completed, pending.sessionID == id,
+              let run = pending.resumable, run.sessionID == id, let end = run.endsAt,
+              focusRun == nil, undo == nil,
+              (0..<Self.extensionWindow).contains(now.timeIntervalSince(end)) else { return [] }
+        return [5, 10, 15].filter { $0 + (run.extendedMinutes ?? 0) <= 15 }
+    }
+
+    @discardableResult
+    func extend(sessionID: UUID, minutes: Int) -> Bool {
+        let now = clock.now
+        guard extensionOptions(for: sessionID, at: now).contains(minutes),
+              var run = pendingRating?.resumable, let end = run.endsAt,
+              let topics = recorder.reopenSession(id: sessionID) else { return false }
+        run.subjectID = topics.initialSubjectID ?? run.subjectID
+        run.topicChanges = topics.changes
+        run.accumulated = run.plannedSeconds
+        run.noteInterruption(from: end, to: now, at: run.accumulated)
+        run.extendedMinutes = (run.extendedMinutes ?? 0) + minutes
+        run.plannedSeconds += Double(minutes * 60)
+        run.runningSince = now
+        pendingRating = nil
+        phase = .focusing(run)
+        changed()
+        notifier.cancelAll()
+        if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
+        return true
+    }
+
     /// `nil` skips rating.
     func rate(_ rating: Int?) {
         guard let pending = pendingRating else { return }
@@ -202,11 +247,14 @@ final class SessionEngine {
     private func completeFocus(_ run: FocusRun, now: Date) {
         let endedAt = run.endsAt ?? now
         recorder.record(run.finished(endedAt: endedAt, focused: run.plannedSeconds, completed: true))
+        let minutes = run.originalBreak ?? max(0, breakMinutes())
+        var candidate = run
+        candidate.originalBreak = minutes
+        let eligible = (run.extendedMinutes ?? 0) < 15 && now.timeIntervalSince(endedAt) < Self.extensionWindow
         let pending = PendingRating(sessionID: run.sessionID, subjectID: run.subjectID,
                                     focusedSeconds: run.plannedSeconds,
                                     continuedSlips: run.slips.filter(\.continued).count,
-                                    completed: true)
-        let minutes = max(0, breakMinutes())
+                                    completed: true, resumable: eligible ? candidate : nil, intention: run.intention)
         let breakEnd = endedAt.addingTimeInterval(Double(minutes * 60))
         if minutes > 0, breakEnd > now {
             phase = .onBreak(BreakRun(startedAt: endedAt, endsAt: breakEnd))
@@ -226,7 +274,7 @@ final class SessionEngine {
         let pending = PendingRating(sessionID: info.run.sessionID, subjectID: info.run.subjectID,
                                     focusedSeconds: info.focusedSeconds,
                                     continuedSlips: info.run.slips.filter(\.continued).count,
-                                    completed: false)
+                                    completed: false, intention: info.run.intention)
         pendingRating = pending
         // Undo expiry leaves the engine idle, with no upcoming checkpoint.
         persistNow()

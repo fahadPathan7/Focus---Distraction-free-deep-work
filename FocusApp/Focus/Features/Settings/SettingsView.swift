@@ -292,6 +292,7 @@ struct ShortcutRecorder: View {
 // MARK: - Subjects
 
 struct SubjectsSettingsView: View {
+    @Environment(Preferences.self) private var prefs
     @Environment(HistoryStore.self) private var store
     @State private var newName = ""
 
@@ -310,9 +311,14 @@ struct SubjectsSettingsView: View {
                     .labelsHidden()
                     .multilineTextAlignment(.leading)
             } header: {
-                Text("Topics")
+                HStack {
+                    Text("Topics")
+                    Spacer()
+                    let total = prefs.weeklyTopics.seconds(on: StudyDay.today).values.reduce(0, +)
+                    Text(total > 0 ? "Weekly targets · \(Fmt.duration(total))" : "Weekly targets")
+                }
             } footer: {
-                Text("Use the arrows to change the order shown in the menu bar. Archiving keeps a topic's history in your stats.")
+                Text("Weekly targets change in 30-minute steps and carry forward from this week. Step down to None to turn one off. Archiving keeps earlier weeks.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -342,6 +348,7 @@ struct SubjectsSettingsView: View {
 }
 
 private struct SubjectRow: View {
+    @Environment(Preferences.self) private var prefs
     @Environment(HistoryStore.self) private var store
     var subject: SubjectInfo
     var index: Int
@@ -390,6 +397,19 @@ private struct SubjectRow: View {
                 }
                 .help("Click to rename")
 
+            let minutes = prefs.weeklyTopics.minutes(subject.id, on: StudyDay.today)
+            HStack(spacing: 5) {
+                Text(minutes == 0 ? "None" : Fmt.duration(Double(minutes * 60)))
+                    .monospacedDigit().foregroundStyle(minutes == 0 ? Color.secondary : Color.primary)
+                Stepper("Weekly target for \(subject.name)", value: Binding(
+                    get: { prefs.weeklyTopics.minutes(subject.id, on: StudyDay.today) },
+                    set: { prefs.weeklyTopics.set(subject.id, minutes: $0, on: StudyDay.today) }
+                ), in: 0...10080, step: 30)
+                .labelsHidden()
+            }
+            .fixedSize()
+            .help("Weekly target · 30-minute steps")
+
             HStack(spacing: 2) {
                 Button {
                     withAnimation(Motion.quick) { store.moveSubjects(from: [index], to: index - 1) }
@@ -416,6 +436,7 @@ private struct SubjectRow: View {
             .foregroundStyle(.secondary)
 
             Button {
+                prefs.weeklyTopics.set(subject.id, minutes: 0, on: StudyDay.today)
                 store.setArchived(subject.id, true)
             } label: {
                 Image(systemName: "archivebox")
@@ -654,6 +675,7 @@ struct DataSettingsView: View {
                         .handCursor()
                     Button("Delete Everything", role: .destructive) {
                         store.resetAll()
+                        prefs.weeklyTopics = WeeklyTargets()
                         prefs.habitBook.clearTicks()
                         showingReset = false
                         confirmation = ""

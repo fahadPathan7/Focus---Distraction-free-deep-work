@@ -97,7 +97,10 @@ struct HistoryStoreTests {
         store.record(FinishedSession(id: id, subjectID: academic, startedAt: start, endedAt: start.addingTimeInterval(3000),
                                      plannedMinutes: 45, focusedSeconds: 2700, completed: true,
                                      slips: [SlipDraft(at: start, kind: .website, target: "test.example", continued: true)],
-                                     pauseOffsets: [600], topicChanges: [TopicChange(offset: 1200, subjectID: cloud)]))
+                                     pauseOffsets: [600], topicChanges: [TopicChange(offset: 1200, subjectID: cloud)],
+                                     intention: "Review notes"))
+        store.reload()
+        #expect(store.snapshots.first?.intention == "Review notes")
         store.setRating(4, sessionID: id)
         let before = try #require(store.snapshots.first)
         store.reload()

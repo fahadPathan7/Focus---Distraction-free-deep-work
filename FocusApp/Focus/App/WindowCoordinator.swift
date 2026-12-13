@@ -74,7 +74,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                 tabItem.image = NSImage(systemSymbolName: item.systemImage, accessibilityDescription: item.title)
                 tabs.addTabViewItem(tabItem)
             }
-            let window = settingsWindow ?? NSWindow(contentViewController: tabs)
+            let window = settingsWindow ?? SettingsWindow(contentViewController: tabs)
+            window.acceptsMouseMovedEvents = true
             let firstOpen = settingsWindow == nil
             if !firstOpen { window.contentViewController = tabs }
             window.styleMask = [.titled, .closable]
@@ -145,6 +146,36 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                 .contains { $0?.isVisible == true }
             if !anyOpen { NSApp.setActivationPolicy(.accessory) }
         }
+    }
+}
+
+/// Native toolbar buttons can reset cursor rectangles during tracking.
+/// Apply the hand after AppKit has finished routing each pointer event.
+final class SettingsWindow: NSWindow {
+    private var overTab = false
+    private let tabLabels = Set(SettingsTab.allCases.map(\.title))
+
+    override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        guard event.type == .mouseMoved || event.type == .cursorUpdate ||
+                event.type == .mouseEntered || event.type == .leftMouseUp else { return }
+        let point = event.locationInWindow
+        if point.y >= contentLayoutRect.maxY, let frame = contentView?.superview,
+           isTab(at: point, in: frame) {
+            NSCursor.pointingHand.set()
+            overTab = true
+        } else if overTab {
+            overTab = false
+            if NSCursor.current == .pointingHand { NSCursor.arrow.set() }
+        }
+    }
+
+    private func isTab(at point: NSPoint, in view: NSView) -> Bool {
+        guard view !== contentView, !view.isHidden,
+              view.bounds.contains(view.convert(point, from: nil)) else { return false }
+        if view.accessibilityRole() == .button, let label = view.accessibilityLabel(),
+           tabLabels.contains(label) { return true }
+        return view.subviews.contains { isTab(at: point, in: $0) }
     }
 }
 

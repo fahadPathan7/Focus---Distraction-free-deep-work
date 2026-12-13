@@ -26,6 +26,13 @@ struct FocusingView: View {
                           tint: run.isPaused ? .secondary : .focusTint)
             }
 
+            if let intention = run.intention {
+                Text(intention)
+                    .font(.callout.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             timerControls
                 .overlay {
                     if showsTopicChoices {
@@ -269,6 +276,8 @@ struct BreakView: View {
 
             TopicMenu(title: "Next topic", subjects: store.activeSubjects,
                       selection: Binding(get: { nextSubject }, set: { prefs.lastSubjectID = $0 }))
+
+            IntentionField(onStart: startNext)
 
             HStack(spacing: Spacing.m) {
                 Button("Skip Break") { engine.skipBreak() }

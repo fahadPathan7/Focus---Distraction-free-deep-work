@@ -62,6 +62,7 @@ struct StatsView: View {
             case .week, .month: PeriodStatsView()
             case .year: YearStatsView()
             case .records: RecordsView()
+            case .insights: InsightsView()
             case .goals: GoalsStatsView()
             }
         }
@@ -95,7 +96,7 @@ struct StatsView: View {
         }
     }
 
-    /// ⌘1…⌘6 switch sections.
+    /// ⌘1…⌘7 switch sections.
     private var sectionShortcuts: some View {
         ZStack {
             ForEach(Array(StatsSection.allCases.enumerated()), id: \.element) { index, section in
@@ -201,5 +202,21 @@ extension HistoryStore {
     func legend(for id: UUID?) -> (name: String, color: Color) {
         guard let subject = subject(id) else { return ("No topic", .gray) }
         return (subject.name, subject.color.color)
+    }
+}
+
+struct MetricBar: View {
+    var fraction: Double
+    var color: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule().fill(color.opacity(0.13))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color).frame(width: proxy.size.width * min(1, max(0, fraction)))
+                }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
     }
 }

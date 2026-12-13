@@ -16,6 +16,8 @@ struct IdleView: View {
                 SubjectPicker(selection: subjectSelection)
             }
 
+            IntentionField(onStart: start)
+
             section("Length") {
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     LengthPicker(selection: lengthSelection,
@@ -125,6 +127,51 @@ struct IdleView: View {
     }
 }
 
+struct IntentionField: View {
+    @Environment(SessionEngine.self) private var engine
+    @State private var editing = false
+    @FocusState private var focused: Bool
+    var onStart: () -> Void
+
+    var body: some View {
+        @Bindable var engine = engine
+        HStack(spacing: Spacing.s) {
+            if editing {
+                TextField("Session intention (optional)", text: $engine.nextIntention)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .onAppear { focused = true }
+                    .onSubmit(onStart)
+                    .onExitCommand { editing = false }
+                Text("\(engine.nextIntention.count)/\(SessionEngine.intentionLimit)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            } else {
+                let empty = engine.nextIntention.isEmpty
+                Button { editing = true } label: {
+                    Label(empty ? "Add intention" : engine.nextIntention,
+                          systemImage: empty ? "plus.circle" : "pencil")
+                        .font(.callout)
+                        .foregroundStyle(empty ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .handCursor()
+                .help(empty ? "Optional session intention" : "Edit session intention")
+            }
+        }
+        .onChange(of: focused) { _, active in
+            if !active { editing = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .popoverDidClose)) { _ in
+            editing = false
+        }
+    }
+}
+
 enum LengthSelection: Hashable {
     case preset(Int)
     case custom
@@ -186,6 +233,7 @@ struct LengthPicker: View {
 
 /// Subject chips that wrap, plus an inline "+" to add one.
 struct SubjectPicker: View {
+    @Environment(Preferences.self) private var prefs
     @Environment(HistoryStore.self) private var store
     @Binding var selection: UUID?
 
@@ -194,9 +242,14 @@ struct SubjectPicker: View {
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
+        let goals = prefs.weeklyTopics.seconds(on: StudyDay.today)
+        let progress = goals.isEmpty ? [:] : WeeklyTargets.progress(store.snapshots, on: StudyDay.today)
         FlowLayout(spacing: 6, lineSpacing: 6) {
             ForEach(store.activeSubjects) { subject in
                 chip(subject)
+                    .help(goals[subject.id].map {
+                        "\(Fmt.duration(progress[subject.id] ?? 0)) of \(Fmt.duration($0)) this week"
+                    } ?? subject.name)
             }
             if isAdding {
                 TextField("New topic", text: $newName)
