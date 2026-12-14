@@ -129,6 +129,9 @@ final class AppEnvironment {
             self.appWatcher?.sessionChanged()
         }
         engine.onEvent = { [weak self] event in self?.handle(event) }
+        engine.onLinkedGoalCompleted = { [weak self] id, day in
+            self?.prefs.habitBook.completeLinkedGoal(id, on: day)
+        }
 
         appWatcher = AppWatcher(engine: engine, prefs: prefs, store: store, panel: warningPanel)
         configureServer()

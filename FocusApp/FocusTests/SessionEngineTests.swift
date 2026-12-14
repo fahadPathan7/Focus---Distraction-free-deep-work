@@ -21,6 +21,45 @@ struct SessionEngineTests {
         #expect(h.engine.focusRun?.intention == nil)
     }
 
+    @Test func linkedPresetChecksOnlyAfterCompletionAndKeepsItsBreakAcrossRecovery() throws {
+        let h = EngineHarness(breakMinutes: 5)
+        let goalID = UUID()
+        let preset = GoalFocusPreset(subjectID: subject, minutes: 45, breakMinutes: 10,
+                                     intention: "Finnish learning")
+        var completed: [(UUID, Date)] = []
+        h.engine.onLinkedGoalCompleted = { completed.append(($0, $1)) }
+        h.engine.startFocus(subjectID: subject, minutes: preset.minutes, goalID: goalID, preset: preset)
+        #expect(h.engine.focusRun?.linkedGoalID == goalID)
+        #expect(h.engine.focusRun?.originalBreak == 10)
+        #expect(h.engine.focusRun?.intention == "Finnish learning")
+        h.clock.advance(60)
+        h.engine.pause()
+        let reopened = SessionEngine(clock: h.clock, recorder: h.recorder, notifier: h.notifier,
+                                     stateStore: h.store, autoTick: false)
+        reopened.onLinkedGoalCompleted = { completed.append(($0, $1)) }
+        _ = try #require(reopened.restorePersistedState())
+        reopened.resolveRecovery(resume: true)
+        reopened.resume()
+        h.clock.advance(44 * 60)
+        reopened.tick()
+        #expect(completed.count == 1)
+        #expect(completed.first?.0 == goalID)
+        #expect(completed.first?.1 == StudyDay.of(h.clock.now.addingTimeInterval(-45 * 60)))
+        #expect(abs((reopened.breakRun?.duration ?? 0) - 10 * 60) < 0.001)
+    }
+
+    @Test func stoppingLinkedPresetEarlyLeavesGoalUnchecked() {
+        let h = EngineHarness()
+        let preset = GoalFocusPreset(subjectID: subject, minutes: 45, breakMinutes: 10, intention: "")
+        var completions = 0
+        h.engine.onLinkedGoalCompleted = { _, _ in completions += 1 }
+        h.engine.startFocus(subjectID: subject, minutes: 45, goalID: UUID(), preset: preset)
+        h.clock.advance(10 * 60)
+        h.engine.stop()
+        #expect(completions == 0)
+        #expect(h.recorder.recorded.first?.completed == false)
+    }
+
     @Test func longPauseRestoresPausedWithoutCountingDowntime() throws {
         let h = EngineHarness()
         h.engine.nextIntention = " Review notes "

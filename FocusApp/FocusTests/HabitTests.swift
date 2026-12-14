@@ -53,6 +53,23 @@ struct HabitTests {
         #expect(book.standing.map(\.name) == ["Read"])
         #expect(book.progress(on: day1, calendar: calendar) == (2, 2))
         #expect(book.progress(on: day3, calendar: calendar) == (0, 1))
+        #expect(book.standing[0].focusPreset == nil)
+    }
+
+    @Test func linkedGoalChecksOnlyItsScheduledDayAndPresetSurvivesSaving() throws {
+        var book = book("Finnish")
+        let id = book.standing[0].id
+        let preset = GoalFocusPreset(subjectID: UUID(), minutes: 45, breakMinutes: 10,
+                                     intention: "Finnish learning")
+        book.setFocusPreset(preset, for: id)
+        book = try JSONDecoder().decode(HabitBook.self, from: JSONEncoder().encode(book))
+        #expect(book.standing[0].focusPreset == preset)
+        book.setWeekdays([7], for: id, on: day1, calendar: calendar)
+        book.completeLinkedGoal(id, on: day1, calendar: calendar) // Friday is not scheduled.
+        #expect(book.progress(on: day1, calendar: calendar) == (0, 0))
+        book.completeLinkedGoal(id, on: day2, calendar: calendar)
+        book.completeLinkedGoal(id, on: day2, calendar: calendar)
+        #expect(book.progress(on: day2, calendar: calendar) == (1, 1))
     }
 
     @Test func aGoalForOneDayCountsOnlyThere() {

@@ -28,6 +28,7 @@ final class SessionEngine {
     /// Break length in minutes, read when a break would start. 0 means no break.
     @ObservationIgnored var breakMinutes: () -> Int = { 10 }
     @ObservationIgnored var onEvent: ((EngineEvent) -> Void)?
+    @ObservationIgnored var onLinkedGoalCompleted: ((UUID, Date) -> Void)?
     /// Called after every state change and on every timer tick (drives the menu bar).
     @ObservationIgnored var onTick: (() -> Void)?
 
@@ -70,16 +71,18 @@ final class SessionEngine {
 
     // MARK: - Actions
 
-    func startFocus(subjectID: UUID, minutes: Int) {
+    func startFocus(subjectID: UUID, minutes: Int, goalID: UUID? = nil, preset: GoalFocusPreset? = nil) {
         finalizeUndo()
         pendingRating?.resumable = nil
         let now = clock.now
-        let intention = nextIntention.trimmingCharacters(in: .whitespacesAndNewlines)
-        nextIntention = ""
-        let run = FocusRun(sessionID: UUID(), subjectID: subjectID,
+        let intention = (preset?.intention ?? nextIntention).trimmingCharacters(in: .whitespacesAndNewlines)
+        if preset == nil { nextIntention = "" }
+        var run = FocusRun(sessionID: UUID(), subjectID: subjectID,
                            plannedSeconds: Double(max(1, minutes) * 60),
                            startedAt: now, runningSince: now, accumulated: 0,
                            intention: intention.isEmpty ? nil : intention, gaps: [])
+        run.originalBreak = preset?.breakMinutes
+        run.linkedGoalID = goalID
         notifier.cancelAll()
         phase = .focusing(run)
         if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
@@ -247,6 +250,7 @@ final class SessionEngine {
     private func completeFocus(_ run: FocusRun, now: Date) {
         let endedAt = run.endsAt ?? now
         recorder.record(run.finished(endedAt: endedAt, focused: run.plannedSeconds, completed: true))
+        if let goalID = run.linkedGoalID { onLinkedGoalCompleted?(goalID, StudyDay.of(run.startedAt)) }
         let minutes = run.originalBreak ?? max(0, breakMinutes())
         var candidate = run
         candidate.originalBreak = minutes

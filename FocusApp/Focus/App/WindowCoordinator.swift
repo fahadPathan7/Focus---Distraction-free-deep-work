@@ -90,6 +90,10 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             settingsTabs?.selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: tab) ?? 0
         }
         present(settingsWindow)
+        // AppKit otherwise picks the first editable name field when the window first becomes key.
+        DispatchQueue.main.async { [weak window = settingsWindow] in
+            window?.makeFirstResponder(nil)
+        }
     }
 
     // MARK: - Onboarding
@@ -187,6 +191,29 @@ final class SettingsTabViewController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, willSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, willSelect: tabViewItem)
         fitWindow(to: tabViewItem, animated: true)
+    }
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        // Run after the new SwiftUI form installs its controls.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.view.window?.makeFirstResponder(nil)
+            if let selectedView = tabViewItem?.viewController?.view {
+                Self.scrollToTop(in: selectedView)
+            }
+        }
+    }
+
+    private static func scrollToTop(in view: NSView) {
+        if let scrollView = view as? NSScrollView, let document = scrollView.documentView {
+            let clip = scrollView.contentView
+            let y = document.isFlipped ? document.bounds.minY
+                : max(document.bounds.minY, document.bounds.maxY - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        for child in view.subviews { scrollToTop(in: child) }
     }
 
     func fitWindow(animated: Bool) {

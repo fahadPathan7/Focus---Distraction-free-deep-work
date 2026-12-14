@@ -1,5 +1,12 @@
 import Foundation
 
+nonisolated struct GoalFocusPreset: Codable, Hashable, Sendable {
+    var subjectID: UUID
+    var minutes: Int
+    var breakMinutes: Int
+    var intention: String
+}
+
 /// One of the things to do on certain days of the week, or on one day only. Shown as "Daily goals"; unrelated to the
 /// focus score.
 nonisolated struct Habit: Codable, Identifiable, Hashable, Sendable {
@@ -16,6 +23,8 @@ nonisolated struct Habit: Codable, Identifiable, Hashable, Sendable {
     var renames: [String: String]?
     /// "yyyy-MM-dd" → weekdays (1 = Sunday … 7) it applies to from that day on. Until then: every day.
     var schedules: [String: [Int]]?
+    /// Optional focus session started from this goal. Existing saved goals decode with no preset.
+    var focusPreset: GoalFocusPreset?
 
     var isOneOff: Bool { onlyDay != nil }
 
@@ -126,6 +135,19 @@ nonisolated struct HabitBook: Codable, Equatable, Sendable {
         var set = done[key] ?? []
         set.formSymmetricDifference([id])
         done[key] = set.isEmpty ? nil : set
+    }
+
+    /// A completed session checks the goal on the study day it started, including across the 4 AM boundary.
+    /// This is idempotent and only applies if the goal was actually scheduled for that day.
+    mutating func completeLinkedGoal(_ id: UUID, on date: Date, calendar: Calendar = .current) {
+        guard let habit = habits.first(where: { $0.id == id }),
+              habit.applies(on: Self.key(date, calendar), weekday: calendar.component(.weekday, from: date)) else { return }
+        done[Self.key(date, calendar), default: []].insert(id)
+    }
+
+    mutating func setFocusPreset(_ preset: GoalFocusPreset?, for id: UUID) {
+        guard let index = habits.firstIndex(where: { $0.id == id && !$0.isOneOff && $0.removedDay == nil }) else { return }
+        habits[index].focusPreset = preset
     }
 
     mutating func add(_ name: String, on date: Date, calendar: Calendar = .current) {

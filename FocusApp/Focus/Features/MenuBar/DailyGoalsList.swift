@@ -4,6 +4,8 @@ import SwiftUI
 /// final. Used by the menu and the Goals tab.
 struct GoalChecklist: View {
     @Environment(Preferences.self) private var prefs
+    @Environment(HistoryStore.self) private var store
+    @Environment(SessionEngine.self) private var engine
     var day: Date
     /// The current study day, so a day that has just closed stops taking ticks.
     var today = StudyDay.today
@@ -59,11 +61,21 @@ struct GoalChecklist: View {
 
     private func row(_ habit: Habit) -> some View {
         let isOpen = Calendar.current.isDate(day, inSameDayAs: today)
+        let preset = habit.focusPreset
+        let canStart = preset.map { configured in
+            store.activeSubjects.contains(where: { $0.id == configured.subjectID })
+        } ?? false
         return GoalRow(name: prefs.habitBook.name(of: habit, on: day),
                        isOpen: isOpen,
                        isDone: prefs.habitBook.isDone(habit, on: day),
                        canRemove: isOpen && habit.isOneOff,
+                       hasPreset: preset != nil,
+                       canStart: canStart && engine.focusRun == nil,
                        toggle: { prefs.habitBook.toggle(habit.id, on: day) },
+                       start: preset.map { preset in
+                           { engine.startFocus(subjectID: preset.subjectID, minutes: preset.minutes,
+                                               goalID: habit.id, preset: preset) }
+                       },
                        remove: { prefs.habitBook.remove(habit.id, on: day) })
     }
 }
@@ -74,7 +86,10 @@ private struct GoalRow: View {
     var isDone: Bool
     /// A goal added today for today only: its row gets a button that takes it off the list again.
     var canRemove = false
+    var hasPreset = false
+    var canStart = false
     var toggle: () -> Void
+    var start: (() -> Void)? = nil
     var remove: (() -> Void)? = nil
 
     @State private var hovered = false
@@ -88,6 +103,19 @@ private struct GoalRow: View {
             chrome(
                 HStack(spacing: Spacing.xs) {
                     tickButton
+                    if !isDone, hasPreset, let start {
+                        Button(action: start) {
+                            Image(systemName: "play.fill")
+                                .font(.caption)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .handCursor()
+                        .disabled(!canStart)
+                        .help(canStart ? "Start focus for \(name)" : "Finish your current session or choose an active topic")
+                        .accessibilityLabel("Start focus for \(name)")
+                    }
                     if canRemove, let remove {
                         removeButton(remove)
                     }

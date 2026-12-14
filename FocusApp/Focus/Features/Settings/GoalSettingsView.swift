@@ -24,7 +24,8 @@ struct GoalSettingsView: View {
             } footer: {
                 Text("Each goal applies on the days picked under its name; a new goal is for every day. "
                      + "A day's goals close at 4 AM. Changes here apply from today and never alter earlier days. "
-                     + "Goals are separate from your focus time and score.")
+                     + "You can optionally link a focus preset to a goal; finishing that session checks it. "
+                     + "Goals otherwise stay separate from your focus time and score.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -77,6 +78,7 @@ private struct GoalEditRow: View {
     var index: Int
     var count: Int
     @State private var name = ""
+    @State private var editingPreset = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -95,6 +97,18 @@ private struct GoalEditRow: View {
                 .help("Click to rename")
 
             WeekdayChips(habit: habit)
+
+            Button {
+                editingPreset = true
+            } label: {
+                Image(systemName: habit.focusPreset == nil ? "play.square" : "play.square.fill")
+                    .frame(width: 20, height: 20)
+            }
+            .help(habit.focusPreset == nil ? "Add focus preset" : "Edit focus preset")
+            .accessibilityLabel("Focus preset for \(habit.latestName)")
+            .popover(isPresented: $editingPreset) {
+                GoalFocusPresetEditor(habit: habit)
+            }
 
             HStack(spacing: 2) {
                 arrow("chevron.up", offset: -1, disabled: index == 0, label: "Move up")
@@ -129,6 +143,84 @@ private struct GoalEditRow: View {
         .opacity(disabled ? 0.3 : 1)
         .help(label)
         .accessibilityLabel("\(label): \(habit.latestName)")
+    }
+}
+
+private struct GoalFocusPresetEditor: View {
+    @Environment(Preferences.self) private var prefs
+    @Environment(HistoryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    var habit: Habit
+    @State private var subjectID: UUID?
+    @State private var minutes: Int
+    @State private var breakMinutes: Int
+    @State private var intention: String
+
+    init(habit: Habit) {
+        self.habit = habit
+        _subjectID = State(initialValue: habit.focusPreset?.subjectID)
+        _minutes = State(initialValue: habit.focusPreset?.minutes ?? 45)
+        _breakMinutes = State(initialValue: habit.focusPreset?.breakMinutes ?? 10)
+        _intention = State(initialValue: habit.focusPreset?.intention ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text("Focus for \(habit.latestName)").font(.headline)
+            if store.activeSubjects.isEmpty {
+                Text("Add a topic in Settings → Topics first.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("Topic", selection: $subjectID) {
+                    Text("Choose a topic").tag(nil as UUID?)
+                    ForEach(store.activeSubjects) { subject in
+                        Text(subject.name).tag(subject.id as UUID?)
+                    }
+                }
+            }
+            HStack {
+                Text("Focus")
+                Spacer()
+                MinutesField(minutes: $minutes)
+            }
+            HStack {
+                Text("Break")
+                Spacer()
+                Stepper("\(breakMinutes) min", value: $breakMinutes, in: 0...30, step: 5)
+                    .fixedSize()
+            }
+            TextField("Intention (optional)", text: $intention)
+                .onChange(of: intention) { _, value in
+                    if value.count > SessionEngine.intentionLimit {
+                        intention = String(value.prefix(SessionEngine.intentionLimit))
+                    }
+                }
+            HStack {
+                if habit.focusPreset != nil {
+                    Button("Remove preset") {
+                        prefs.habitBook.setFocusPreset(nil, for: habit.id)
+                        dismiss()
+                    }
+                }
+                Spacer()
+                Button("Save") {
+                    guard let subjectID else { return }
+                    prefs.habitBook.setFocusPreset(
+                        GoalFocusPreset(subjectID: subjectID, minutes: Preferences.clampSession(minutes),
+                                        breakMinutes: breakMinutes,
+                                        intention: String(intention.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            .prefix(SessionEngine.intentionLimit))), for: habit.id)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(subjectID == nil || !store.activeSubjects.contains(where: { $0.id == subjectID }))
+            }
+        }
+        .padding(Spacing.l)
+        .frame(width: 320)
+        .onAppear {
+            if subjectID == nil { subjectID = store.nextSubjectID(preferring: prefs.lastSubjectID) }
+        }
     }
 }
 

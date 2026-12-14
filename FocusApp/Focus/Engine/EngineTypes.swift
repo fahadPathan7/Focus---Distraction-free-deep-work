@@ -77,6 +77,7 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     var pauseOffsets: [Double]?
     var topicChanges: [TopicChange]?
     var intention: String?
+    var linkedGoalID: UUID?
     var extendedMinutes: Int?
     var originalBreak: Int?
     var gaps: [FocusGap]?

@@ -42,6 +42,7 @@ struct StatsView: View {
                     .frame(maxWidth: 1100, alignment: .topLeading)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
+            .id(model.section)
             .navigationTitle(model.section.title)
             .navigationSubtitle(model.showsNavigation ? model.periodTitle : "")
             .toolbar { toolbar }
