@@ -318,7 +318,7 @@ final class AppEnvironment {
         breakOverPanel.show(store: store, engine: engine, subjectID: subjectID,
                             minutes: minutes, breakMinutes: prefs.lastBreakMinutes,
                             focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
-                            below: ratingPanel.visibleWindow) { topic, minutes, breakMinutes in
+                            below: { [weak self] screen in self?.ratingPanel.visibleWindow(on: screen) }) { topic, minutes, breakMinutes in
             prefs.lastSubjectID = topic
             prefs.lastSessionMinutes = minutes
             prefs.lastLengthIsCustom = !prefs.focusPresets.contains(minutes)

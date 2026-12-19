@@ -2,28 +2,27 @@ import AppKit
 import SwiftUI
 
 final class RatingPanelController {
-    private var panel: FloatingPanel?
+    private let panels = FloatingPanelGroup()
 
-    /// The visible rating panel, if any (other panels stack below it).
-    var visibleWindow: NSWindow? { panel }
+    /// The visible rating panel on `screen`, if any (other panels stack below it on that display).
+    func visibleWindow(on screen: NSScreen) -> NSWindow? { panels.window(on: screen) }
 
     func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?, onRate: @escaping (Int?) -> Void) {
-        panel?.orderOut(nil)
-        let view = RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes,
-                              engine: engine, onExtend: { [weak self] minutes in
-            if engine.extend(sessionID: pending.sessionID, minutes: minutes) { self?.close() }
-        }) { [weak self] rating in
-            onRate(rating)
-            self?.close()
+        panels.show {
+            RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes,
+                       engine: engine, onExtend: { [weak self] minutes in
+                guard let self, self.panels.isVisible else { return }
+                if engine.extend(sessionID: pending.sessionID, minutes: minutes) { self.close() }
+            }) { [weak self] rating in
+                guard let self, self.panels.isVisible else { return }
+                self.close()
+                onRate(rating)
+            }
         }
-        let panel = FloatingPanel(rootView: view)
-        self.panel = panel
-        panel.present(at: .center)
     }
 
     func close() {
-        panel?.dismiss()
-        panel = nil
+        panels.dismiss()
     }
 }
 

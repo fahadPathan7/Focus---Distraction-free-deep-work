@@ -33,8 +33,10 @@ final class FloatingPanel: NSPanel {
 
     enum Placement { case topCenter, center, below(NSWindow) }
 
-    func present(at placement: Placement) {
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    func present(at placement: Placement, on targetScreen: NSScreen? = nil) {
+        let screen = targetScreen
+            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
         if let visible = screen?.visibleFrame {
             let size = frame.size
             let origin: NSPoint = switch placement {
@@ -110,5 +112,38 @@ extension View {
     func floatingPanelShadow() -> some View {
         shadow(color: .black.opacity(0.28), radius: 24, y: 10)
             .padding(Spacing.xxl) // room for the shadow
+    }
+}
+
+/// Manages one `FloatingPanel` per connected display so alerts appear on every screen and dismiss together.
+final class FloatingPanelGroup {
+    private(set) var panels: [FloatingPanel] = []
+
+    var isVisible: Bool { !panels.isEmpty }
+
+    func show<Content: View>(
+        placement: (NSScreen) -> FloatingPanel.Placement = { _ in .center },
+        makeView: () -> Content
+    ) {
+        for panel in panels { panel.orderOut(nil) }
+        let screens = NSScreen.screens.isEmpty ? [NSScreen.main].compactMap { $0 } : NSScreen.screens
+        panels = screens.map { screen in
+            let panel = FloatingPanel(rootView: makeView())
+            panel.present(at: placement(screen), on: screen)
+            return panel
+        }
+    }
+
+    /// Returns the panel shown on `screen`, if any, so another panel can stack below it on the same display.
+    func window(on screen: NSScreen) -> NSWindow? {
+        panels.first { $0.screen == screen }
+            ?? panels.first { screen.frame.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+    }
+
+    func dismiss() {
+        guard !panels.isEmpty else { return }
+        let current = panels
+        panels = []
+        for panel in current { panel.dismiss() }
     }
 }

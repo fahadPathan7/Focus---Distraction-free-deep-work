@@ -1,30 +1,28 @@
 import AppKit
 import SwiftUI
 
-/// Floats on screen when a break ends, so you don't miss it (notifications are easy to miss).
+/// Floats on every connected screen when a break ends, so you don't miss it (notifications are easy to miss).
 final class BreakOverPanelController {
-    private var panel: FloatingPanel?
+    private let panels = FloatingPanelGroup()
 
     func show(store: HistoryStore, engine: SessionEngine, subjectID: UUID, minutes: Int, breakMinutes: Int,
-              focusOptions: [Int], breakOptions: [Int], below other: NSWindow?,
+              focusOptions: [Int], breakOptions: [Int], below other: (NSScreen) -> NSWindow?,
               onStart: @escaping (_ topic: UUID, _ minutes: Int, _ breakMinutes: Int) -> Void) {
-        panel?.orderOut(nil)
-        let view = BreakOverView(store: store, subjectID: subjectID, focusOptions: focusOptions,
-                                 breakOptions: breakOptions, minutes: minutes, breakMinutes: breakMinutes,
-                                 onStart: { [weak self] topic, minutes, rest in
-                                     self?.dismiss()
-                                     onStart(topic, minutes, rest)
-                                 },
-                                 onLater: { [weak self] in self?.dismiss() })
-        let panel = FloatingPanel(rootView: view.environment(engine))
-        self.panel = panel
-        panel.present(at: other.map { .below($0) } ?? .center)
+        panels.show(placement: { screen in other(screen).map { .below($0) } ?? .center }) {
+            BreakOverView(store: store, subjectID: subjectID, focusOptions: focusOptions,
+                          breakOptions: breakOptions, minutes: minutes, breakMinutes: breakMinutes,
+                          onStart: { [weak self] topic, minutes, rest in
+                              guard let self, self.panels.isVisible else { return }
+                              self.dismiss()
+                              onStart(topic, minutes, rest)
+                          },
+                          onLater: { [weak self] in self?.dismiss() })
+                .environment(engine)
+        }
     }
 
     func dismiss() {
-        guard let panel else { return }
-        panel.dismiss()
-        self.panel = nil
+        panels.dismiss()
     }
 }
 
