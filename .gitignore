@@ -32,6 +32,8 @@ Edge Extension/
 
 # ─── Build output ──────────────────────────────────────────────────────────
 FocusApp/build/
+FocusWindows/dist/
+FocusWindows/release/
 build/
 DerivedData/
 *.xcarchive
@@ -52,7 +54,8 @@ __pycache__/
 .AppleDouble
 .LSOverride
 # Finder's hidden "Icon\r" file (exact name, so folders like icons/ are kept)
-Icon[]
+Icon[
+]
 ._*
 .vscode/
 .idea/
