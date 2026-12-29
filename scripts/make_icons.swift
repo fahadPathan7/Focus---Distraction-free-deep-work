@@ -5,7 +5,7 @@ import AppKit
 import CoreGraphics
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let appIconDir = root.appending(path: "FocusApp/Focus/Resources/Assets.xcassets/AppIcon.appiconset")
+let appIconDir = root.appending(path: "FocusMac/Focus/Resources/Assets.xcassets/AppIcon.appiconset")
 let extIconDir = root.appending(path: "extension/icons")
 
 func render(_ px: Int, _ draw: (CGContext, CGFloat) -> Void) -> Data {

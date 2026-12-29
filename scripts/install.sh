@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_DIR="$ROOT/FocusApp"
+APP_DIR="$ROOT/FocusMac"
 BUILD="$APP_DIR/build"
 
 cd "$APP_DIR"

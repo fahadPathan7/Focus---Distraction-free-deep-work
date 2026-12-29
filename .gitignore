@@ -31,9 +31,10 @@ Edge Extension/
 .claude/*.local.*
 
 # ─── Build output ──────────────────────────────────────────────────────────
-FocusApp/build/
+FocusMac/build/
 FocusWindows/dist/
 FocusWindows/release/
+Installers/
 build/
 DerivedData/
 *.xcarchive

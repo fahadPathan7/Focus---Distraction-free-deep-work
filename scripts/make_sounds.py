@@ -2,7 +2,7 @@
 """Synthesizes the two soft chimes (bell-like, quiet, no clipping).
 
 Usage: python3 scripts/make_sounds.py
-Writes FocusApp/Focus/Resources/Sounds/{focus-end,break-end}.wav
+Writes FocusMac/Focus/Resources/Sounds/{focus-end,break-end}.wav
 """
 import math
 import struct
@@ -10,7 +10,7 @@ import wave
 from pathlib import Path
 
 RATE = 44_100
-OUT = Path(__file__).resolve().parent.parent / "FocusApp" / "Focus" / "Resources" / "Sounds"
+OUT = Path(__file__).resolve().parent.parent / "FocusMac" / "Focus" / "Resources" / "Sounds"
 
 
 def bell(freq: float, length: float, decay: float) -> list[float]:
