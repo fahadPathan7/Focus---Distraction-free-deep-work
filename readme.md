@@ -63,15 +63,15 @@ Customize per-weekday targets, focus and break length buttons, topics with weekl
 
 ## Install & Setup
 
-Ready-to-use setup files are in the `Installers/` folder. Both installers already bundle the Edge / Chrome extension inside them.
+Download the setup file for your platform from the [Latest Release](https://github.com/fahadPathan7/Focus---Distraction-free-deep-work-study/releases/latest) (or from the local `Installers/` folder). Both installers already bundle the Edge / Chrome extension inside them.
 
 ### macOS
-1. Open `Installers/Focus-macOS-1.0.0.dmg`.
+1. Download and open **`Focus-macOS-1.0.0.dmg`**.
 2. Drag **Focus.app** into your **Applications** folder.
 3. Open **Focus** from Applications — its ring icon will appear in your **menu bar**.
 
 ### Windows
-1. Double-click `Installers/Focus-Windows-Setup-1.0.0.exe` and complete the setup wizard.
+1. Download and double-click **`Focus-Windows-Setup-1.0.0.exe`** and complete the setup wizard.
    *(If Windows SmartScreen appears, click **More info → Run anyway**.)*
 2. Launch **Focus** from the Start Menu — its ring icon will appear in your **system tray** (bottom-right taskbar).
 3. *(Optional)* Open **Settings → General** and enable **Launch at Windows startup**.
