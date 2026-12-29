@@ -34,7 +34,6 @@ Edge Extension/
 FocusMac/build/
 FocusWindows/dist/
 FocusWindows/release/
-Installers/
 build/
 DerivedData/
 *.xcarchive

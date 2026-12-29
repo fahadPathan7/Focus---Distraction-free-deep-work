@@ -14,64 +14,77 @@ A calm, local-only study timer and progress tracker for **macOS** and **Windows*
 
 ## Walkthrough
 
-### 1. Start a Session & Daily Goals
-Open Focus from the menu bar (macOS) or system tray (Windows) — or press your global shortcut (`⌥⌘F` on Mac, `Alt+Shift+F` on Windows). Pick a topic, focus length, break, optional intention, and press **Return** to start. Below the timer controls, track today's target ring and tick off your **Daily Goals**.
+### 1. Start a Session, Daily Goals & Active Timer
+Open Focus from the menu bar (macOS) or system tray (Windows) — or press your global shortcut (`⌥⌘F` on Mac, `Alt+Shift+F` on Windows). Pick a topic, focus length, break, optional intention, and press **Return** to start. Track today's target ring and tick off your **Daily Goals** right inside the popover. During a session, switch topics on the fly, pause (`Space`), or stop early (with a 5-second **Undo** toast).
 
-![Focus Popover and Daily Goals](docs/images/popover-idle.png)
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/popover-idle.png" width="270" alt="Focus Popover and Daily Goals" /><br />
+      <sub><b>Ready to Focus & Daily Goals</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/popover-focusing.png" width="270" alt="Active Focus Timer" /><br />
+      <sub><b>Active Focus Timer</b></sub>
+    </td>
+  </tr>
+</table>
 
-### 2. Active Focus Timer
-During a session, the timer shows your remaining time, progress ring, and intention. You can switch topics on the fly, pause (`Space`), or stop early (with a 5-second **Undo** toast in case of a misclick).
+### 2. Ratings, Breaks & Soft Distraction Warnings
+- **Session Complete:** Rate your focus (`1`–`5` or `Esc` to skip), or extend by `+5m`, `+10m`, or `+15m` within the first 60 seconds.
+- **Break's Over:** Reminds you when your break ends with your last topic, length, and break preselected.
+- **Distraction Warning:** Calm reminder when opening a distracting app or website — choose **Go Back**, **I Need This** (for study, not a slip), or **Continue Anyway** (logs one slip, no repeat nags).
 
-![Active Focus Timer](docs/images/popover-focusing.png)
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/rating.png" width="250" alt="Session Rating Panel" /><br />
+      <sub><b>Rating & Extensions</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/break-over.png" width="250" alt="Break's Over Panel" /><br />
+      <sub><b>Break's Over</b></sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/warning.png" width="250" alt="Distraction Warning Panel" /><br />
+      <sub><b>Soft Distraction Warning</b></sub>
+    </td>
+  </tr>
+</table>
 
-### 3. Session Complete, Rating & Extensions
-When a session finishes, a calm floating panel lets you rate your focus (`1`–`5` or `Esc` to skip). If you're still in flow, you can add `+5m`, `+10m`, or `+15m` within the first 60 seconds.
-
-![Session Rating Panel](docs/images/rating.png)
-
-### 4. Break's Over
-When your break ends, a gentle floating card reminds you and preselects your last topic, length, and break so you can jump right into the next session — or click **Not Now**.
-
-![Break's Over Panel](docs/images/break-over.png)
-
-### 5. Soft Distraction Warnings
-If you open a distracting app or website while focusing, Focus shows a calm reminder instead of hard-blocking you. Choose **Go Back** to return to your work, **I Need This** if it's for study (not counted as a slip), or **Continue Anyway** (logs one slip and won't nag again this session).
-
-![Distraction Warning Panel](docs/images/warning.png)
-
-### 6. Today's Summary & Day Score
+### 3. Today's Summary & Day Score
 Review today's focus ring, day score (0–100) with expandable formula breakdown, session list (click any topic to correct it), and a **Rest day** switch that pauses streaks and averages without breaking them.
 
-![Today Statistics](docs/images/stats-today.png)
+<img src="docs/images/stats-today.png" width="720" alt="Today Statistics" />
 
-### 7. Weekly, Monthly & Yearly Progress
+### 4. Weekly, Monthly & Yearly Progress
 Track focus hours against your daily targets, compare against the previous period, follow weekly topic goals, and view your full-year study heatmap and personal records.
 
-![Weekly Statistics](docs/images/stats-week.png)
+<img src="docs/images/stats-week.png" width="720" alt="Weekly Statistics" />
 
-### 8. Study Insights & Distraction Report
+### 5. Study Insights & Distraction Report
 Discover your best focus hours on a 10-point quality scale and see which apps or websites cause the most slips over 7, 30, 90 days, or all time.
 
-![Study Insights](docs/images/stats-insights.png)
+<img src="docs/images/stats-insights.png" width="720" alt="Study Insights" />
 
-### 9. Settings & Customization
+### 6. Settings & Customization
 Customize per-weekday targets, focus and break length buttons, topics with weekly goals, distracting apps and websites, daily goals, sounds, startup launch, global shortcut, and CSV exports.
 
-![Settings](docs/images/settings-topics.png)
+<img src="docs/images/settings-topics.png" width="520" alt="Settings" />
 
 ---
 
 ## Install & Setup
 
-Download the setup file for your platform from the [Latest Release](https://github.com/fahadPathan7/Focus---Distraction-free-deep-work-study/releases/latest) (or from the local `Installers/` folder). Both installers already bundle the Edge / Chrome extension inside them.
+Download the setup file for your platform from the [`Installers/`](Installers/) folder. Both installers already bundle the Edge / Chrome extension inside them.
 
 ### macOS
-1. Download and open **`Focus-macOS-1.0.0.dmg`**.
+1. Download and open [`Installers/Focus-macOS-1.0.0.dmg`](Installers/Focus-macOS-1.0.0.dmg).
 2. Drag **Focus.app** into your **Applications** folder.
 3. Open **Focus** from Applications — its ring icon will appear in your **menu bar**.
 
 ### Windows
-1. Download and double-click **`Focus-Windows-Setup-1.0.0.exe`** and complete the setup wizard.
+1. Download and double-click [`Installers/Focus-Windows-Setup-1.0.0.exe`](Installers/Focus-Windows-Setup-1.0.0.exe) and complete the setup wizard.
    *(If Windows SmartScreen appears, click **More info → Run anyway**.)*
 2. Launch **Focus** from the Start Menu — its ring icon will appear in your **system tray** (bottom-right taskbar).
 3. *(Optional)* Open **Settings → General** and enable **Launch at Windows startup**.
