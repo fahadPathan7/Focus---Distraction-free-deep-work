@@ -398,6 +398,77 @@ struct SessionEngineTests {
         h.engine.tick()
         #expect(h.recorder.recorded.first?.pauseOffsets == expected)
     }
+
+    @Test func extendBreakAddsFiveAndTenMinutesAndRestartsAfterBreakEnds() {
+        let h = EngineHarness(breakMinutes: 10)
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(25 * 60)
+        h.engine.tick()
+        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 600) < 0.001)
+
+        // Extend active break by +5m and +10m
+        #expect(h.engine.extendBreak(minutes: 5))
+        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 900) < 0.001)
+        #expect(h.engine.extendBreak(minutes: 10))
+        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 1500) < 0.001)
+
+        // Let break end, then extend +5m from the Break's Over state (.idle)
+        h.clock.advance(1500)
+        h.engine.tick()
+        #expect(h.engine.phase == .idle)
+        #expect(h.engine.extendBreak(minutes: 5))
+        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 300) < 0.001)
+    }
+
+    @Test func trimIdleSubtractsAwayTimeAndRecordsPauseOffset() {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        h.clock.advance(25 * 60) // 10m focused + 15m idle
+        #expect(h.engine.trimIdle(seconds: 15 * 60))
+        #expect(abs((h.engine.focusRun?.focused(at: h.clock.now) ?? 0) - 10 * 60) < 0.001)
+        #expect(abs((h.engine.focusRun?.remaining(at: h.clock.now) ?? 0) - 35 * 60) < 0.001)
+        #expect(h.engine.focusRun?.pauseOffsets == [10 * 60])
+    }
+
+    @Test func ratingSavesTrimmedPostSessionNoteEvenWhenRatingSkipped() throws {
+        let h = EngineHarness()
+        h.engine.startFocus(subjectID: subject, minutes: 25)
+        h.clock.advance(25 * 60)
+        h.engine.tick()
+        let sid = try #require(h.engine.pendingRating?.sessionID)
+        h.engine.rate(nil, note: "  Finished Theorem 3.2\nNext: Lemma 4  ")
+        #expect(h.recorder.ratings[sid] == nil)
+        #expect(h.recorder.notes[sid] == "Finished Theorem 3.2 Next: Lemma 4")
+    }
+
+    @Test @MainActor func idleMonitorPromptsOnReturnFromTenMinutesAway() throws {
+        let h = EngineHarness()
+        let db = try Persistence.makeContainer(inMemory: true)
+        let store = HistoryStore(context: db.mainContext)
+        let topic = try #require(store.addSubject(name: "Math"))
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = Preferences(defaults: defaults)
+
+        var simulatedIdle: TimeInterval = 0
+        var prompts: [(TimeInterval, String)] = []
+        let monitor = IdleMonitor(engine: h.engine, prefs: prefs, store: store,
+                                  idleSecondsProvider: { simulatedIdle }) { secs, name in
+            prompts.append((secs, name))
+        }
+
+        h.engine.startFocus(subjectID: topic.id, minutes: 45)
+        h.clock.advance(15 * 60)
+        simulatedIdle = 12 * 60
+        monitor.checkNow()
+        #expect(prompts.isEmpty) // still away
+
+        simulatedIdle = 1
+        monitor.checkNow()
+        #expect(prompts.count == 1)
+        #expect(prompts.first?.1 == "Math")
+    }
 }
 
 import SwiftUI

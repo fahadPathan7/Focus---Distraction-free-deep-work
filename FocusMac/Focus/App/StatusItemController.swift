@@ -4,26 +4,49 @@ import AppKit
 final class StatusItemController: NSObject {
     private let item: NSStatusItem
     private let engine: SessionEngine
+    private let prefs: Preferences?
+    private let store: HistoryStore?
     private var lastRender = ""
     private var ringCache: [String: NSImage] = [:]
 
     var onClick: (() -> Void)?
+    var onOptionClick: (() -> Void)?
+    var makeContextMenu: (() -> NSMenu)?
     var button: NSStatusBarButton? { item.button }
 
-    init(engine: SessionEngine) {
+    init(engine: SessionEngine, prefs: Preferences? = nil, store: HistoryStore? = nil) {
         self.engine = engine
+        self.prefs = prefs
+        self.store = store
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         item.behavior = []
         if let button = item.button {
             button.target = self
             button.action = #selector(clicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageLeading
         }
         update()
     }
 
-    @objc private func clicked() { onClick?() }
+    @objc private func clicked() {
+        if let event = NSApp.currentEvent {
+            if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+                if let button = item.button, let menu = makeContextMenu?() {
+                    item.menu = menu
+                    button.performClick(nil)
+                    item.menu = nil
+                }
+                return
+            }
+            if event.modifierFlags.contains(.option), let onOptionClick {
+                onOptionClick()
+                return
+            }
+        }
+        onClick?()
+    }
 
     func update() {
         guard let button = item.button else { return }
@@ -45,7 +68,14 @@ final class StatusItemController: NSObject {
             spoken = badge ? "Focus, rating waiting" : "Focus"
         case .focusing(let run):
             let remaining = run.remaining(at: now)
-            title = " " + Fmt.timer(remaining)
+            let topicPrefix: String
+            if prefs?.showTopicInMenuBar == true, let rawName = store?.subjectName(run.currentSubjectID) {
+                let short = rawName.count > 16 ? String(rawName.prefix(15)) + "…" : rawName
+                topicPrefix = " \(short) ·"
+            } else {
+                topicPrefix = ""
+            }
+            title = "\(topicPrefix) \(Fmt.timer(remaining))"
             if run.isPaused {
                 image = symbol("pause.circle")
                 color = .secondaryLabelColor
@@ -65,7 +95,15 @@ final class StatusItemController: NSObject {
             spoken = "Break, \(Fmt.spoken(remaining)) left"
         }
 
-        let key = "\(ObjectIdentifier(image).hashValue)|\(title)|\(color?.description ?? "")"
+        let topicTint: NSColor? = if case .focusing(let run) = engine.phase,
+                                     prefs?.showTopicInMenuBar == true,
+                                     let subj = store?.subject(run.currentSubjectID) {
+            Self.nsColor(for: subj.color)
+        } else {
+            nil
+        }
+
+        let key = "\(ObjectIdentifier(image).hashValue)|\(title)|\(color?.description ?? "")|\(topicTint?.description ?? "")"
         guard key != lastRender else { return }
         lastRender = key
 
@@ -76,9 +114,31 @@ final class StatusItemController: NSObject {
             .baselineOffset: 0.5,
         ]
         if let color { attributes[.foregroundColor] = color }
-        button.attributedTitle = NSAttributedString(string: title, attributes: attributes)
+        let attributed = NSMutableAttributedString()
+        if let topicTint {
+            attributed.append(NSAttributedString(string: " •", attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .black),
+                .foregroundColor: topicTint,
+                .baselineOffset: 0.5,
+            ]))
+        }
+        attributed.append(NSAttributedString(string: title, attributes: attributes))
+        button.attributedTitle = attributed
         button.setAccessibilityLabel(spoken)
-        button.toolTip = spoken
+        button.toolTip = "\(spoken) (Right-click for quick actions, ⌥-click to quick start/pause)"
+    }
+
+    private static func nsColor(for color: SubjectColor) -> NSColor {
+        switch color {
+        case .blue: .systemBlue
+        case .indigo: .systemIndigo
+        case .purple: .systemPurple
+        case .pink: .systemPink
+        case .orange: .systemOrange
+        case .yellow: .systemYellow
+        case .green: .systemGreen
+        case .teal: .systemTeal
+        }
     }
 
     // MARK: - Images

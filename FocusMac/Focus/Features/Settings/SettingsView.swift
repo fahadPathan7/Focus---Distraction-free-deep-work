@@ -18,7 +18,7 @@ enum SettingsTab: CaseIterable {
     /// Fixed content height per tab, so the window can animate to it before the tab draws.
     var height: CGFloat {
         switch self {
-        case .general: 810
+        case .general: 900
         case .goals: 720
         case .subjects: 460
         case .distractions: 580
@@ -206,6 +206,13 @@ struct GeneralSettingsView: View {
 
             Section("Behavior") {
                 Toggle("Play soft chimes", isOn: $prefs.soundsOn)
+                Picker("Ambient focus sound", selection: $prefs.ambientSound) {
+                    ForEach(AmbientSoundMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                Toggle("Show topic in menu bar", isOn: $prefs.showTopicInMenuBar)
+                Toggle("Ask about long idle time (10+ min)", isOn: $prefs.idleCheckEnabled)
                 Toggle("Launch at login", isOn: Binding(
                     get: { launchAtLogin.isEnabled },
                     set: { launchAtLogin.set($0) }

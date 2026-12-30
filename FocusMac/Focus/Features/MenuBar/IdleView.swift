@@ -16,7 +16,30 @@ struct IdleView: View {
                 SubjectPicker(selection: subjectSelection)
             }
 
-            IntentionField(onStart: start)
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                IntentionField(onStart: start)
+                if engine.nextIntention.isEmpty,
+                   let subject = resolvedSubject,
+                   let lastNote = store.latestNote(for: subject) {
+                    Button {
+                        engine.nextIntention = lastNote
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "note.text")
+                                .font(.caption2)
+                            Text("Last note: \(lastNote)")
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .handCursor()
+                    .help("Click to use as today's intention: \(lastNote)")
+                }
+            }
 
             section("Length") {
                 VStack(alignment: .leading, spacing: Spacing.s) {
@@ -246,9 +269,12 @@ struct SubjectPicker: View {
         let progress = goals.isEmpty ? [:] : WeeklyTargets.progress(store.snapshots, on: StudyDay.today)
         FlowLayout(spacing: 6, lineSpacing: 6) {
             ForEach(store.activeSubjects) { subject in
-                chip(subject)
-                    .help(goals[subject.id].map {
-                        "\(Fmt.duration(progress[subject.id] ?? 0)) of \(Fmt.duration($0)) this week"
+                let target = goals[subject.id]
+                let done = progress[subject.id] ?? 0
+                let fraction = target.flatMap { $0 > 0 ? min(1, max(0, done / $0)) : nil }
+                chip(subject, weeklyFraction: fraction)
+                    .help(target.map {
+                        "\(Fmt.duration(done)) of \(Fmt.duration($0)) this week"
                     } ?? subject.name)
             }
             if isAdding {
@@ -280,7 +306,7 @@ struct SubjectPicker: View {
         }
     }
 
-    private func chip(_ subject: SubjectInfo) -> some View {
+    private func chip(_ subject: SubjectInfo, weeklyFraction: Double? = nil) -> some View {
         let isSelected = (selection ?? store.activeSubjects.first?.id) == subject.id
         return Button {
             selection = subject.id
@@ -298,6 +324,23 @@ struct SubjectPicker: View {
             .padding(.vertical, 5)
             .background(isSelected ? subject.color.color.opacity(0.18) : Color.primary.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                if let weeklyFraction {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Rectangle()
+                                .fill(subject.color.color.opacity(0.16))
+                            Rectangle()
+                                .fill(subject.color.color.opacity(0.85))
+                                .frame(width: geo.size.width * weeklyFraction)
+                        }
+                        .frame(height: 2)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+                    .allowsHitTesting(false)
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
                     .strokeBorder(isSelected ? subject.color.color.opacity(0.7) : .clear, lineWidth: 1)

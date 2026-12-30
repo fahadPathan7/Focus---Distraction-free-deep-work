@@ -3,12 +3,13 @@
 A calm, local-only macOS menu bar study timer and progress tracker, paired with a Microsoft Edge / Chrome extension. All data stays privately on your Mac — no accounts, no cloud.
 
 ### Key Features
-- **Menu bar timer** — pick a topic, length, optional intention, and break in one click.
-- **Gentle distraction warnings** — soft reminders (never hard blocks) when opening distracting apps or websites during a session, with **Go Back**, **I Need This**, and **Continue Anyway**.
+- **Menu bar timer & quick actions** — pick a topic, length, optional intention, and break in one click (plus right-click menu & `⌥`-click instant start/pause, finish-time preview, and optional menu bar topic badge).
+- **Offline ambient focus audio** — built-in synthesized **Brown Noise** and **Soft Rain** that fade in automatically while focusing and pause on break.
+- **Gentle distraction & idle checks** — soft reminders (never hard blocks) when opening distracting apps or websites, plus a smart 10+ min idle check (*Keep as offline study* vs. *Trim idle time*).
 - **YouTube Study Mode** — hides the home feed, Shorts, recommendations, autoplay, and comments while you focus, while keeping direct videos and search working normally.
-- **Session ratings & extensions** — rate your focus (1–5) after each session, or extend by `+5`, `+10`, or `+15` minutes right after finishing.
-- **Daily goals checklist** — track daily habits with weekday schedules, one-off goals for today, streaks, and an optional evening reminder.
-- **Progress, scoring & insights** — daily 0–100 focus score, per-weekday targets, rest days, weekly topic goals, yearly heatmap, best focus hours, distraction reports, and CSV exports.
+- **Session ratings, notes & extensions** — rate your focus (1–5), jot down a 1-line *"where I left off"* note (shown next time you pick that topic), extend focus by `+5/+10/+15m`, or extend breaks by `+5m` / `+10m`.
+- **Daily goals & offline study logging** — track daily habits with weekday schedules, one-off goals, and streaks, and log textbook/paper study directly in **Stats → Today**.
+- **Progress, scoring & insights** — daily 0–100 focus score, per-weekday targets, rest days, weekly topic progress bars, yearly heatmap, best focus hours, distraction reports, and CSV exports.
 
 ---
 

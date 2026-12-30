@@ -7,16 +7,16 @@ final class RatingPanelController {
     /// The visible rating panel on `screen`, if any (other panels stack below it on that display).
     func visibleWindow(on screen: NSScreen) -> NSWindow? { panels.window(on: screen) }
 
-    func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?, onRate: @escaping (Int?) -> Void) {
+    func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?, onRate: @escaping (Int?, String?) -> Void) {
         panels.show {
             RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes,
                        engine: engine, onExtend: { [weak self] minutes in
                 guard let self, self.panels.isVisible else { return }
                 if engine.extend(sessionID: pending.sessionID, minutes: minutes) { self.close() }
-            }) { [weak self] rating in
+            }) { [weak self] rating, note in
                 guard let self, self.panels.isVisible else { return }
                 self.close()
-                onRate(rating)
+                onRate(rating, note)
             }
         }
     }
@@ -33,10 +33,12 @@ struct RatingView: View {
     var breakMinutes: Int? = nil
     var engine: SessionEngine
     var onExtend: (Int) -> Void = { _ in }
-    var onRate: (Int?) -> Void
+    var onRate: (Int?, String?) -> Void
 
     @State private var hovered: Int?
     @State private var hoveredExtend: Int?
+    @State private var note = ""
+    @FocusState private var noteFocused: Bool
 
     private static let labels: [Int: String] = [
         1: "Scattered",
@@ -116,7 +118,7 @@ struct RatingView: View {
                     Text("How focused were you?")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text("Press 1–5")
+                    Text(noteFocused ? "Click 1–5 to save" : "Press 1–5")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -127,6 +129,30 @@ struct RatingView: View {
                     }
                 }
             }
+
+            // Optional 1-line "where I left off" note
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "note.text")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Where did you leave off? (optional)", text: $note)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .focused($noteFocused)
+                    .onChange(of: note) { _, newValue in
+                        if newValue.count > SessionEngine.noteLimit {
+                            note = String(newValue.prefix(SessionEngine.noteLimit))
+                        }
+                    }
+                    .onSubmit { noteFocused = false }
+            }
+            .padding(.horizontal, Spacing.m)
+            .padding(.vertical, 7)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .strokeBorder(noteFocused ? Color.focusTint.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 1)
+            )
 
             // Footer: extend options + skip
             footer
@@ -167,8 +193,8 @@ struct RatingView: View {
 
     private func option(_ value: Int) -> some View {
         let isHovered = hovered == value
-        return Button {
-            onRate(value)
+        let button = Button {
+            onRate(value, note)
         } label: {
             VStack(spacing: 4) {
                 Text("\(value)")
@@ -199,10 +225,17 @@ struct RatingView: View {
         }
         .buttonStyle(.plain)
         .handCursor()
-        .keyboardShortcut(KeyEquivalent(Character("\(value)")), modifiers: [])
         .onHover { hovered = $0 ? value : (hovered == value ? nil : hovered) }
         .accessibilityLabel("\(value) out of 5\(Self.labels[value].map { ", \($0)" } ?? "")")
         .help("Rate \(value) (press \(value))")
+
+        return Group {
+            if noteFocused {
+                button
+            } else {
+                button.keyboardShortcut(KeyEquivalent(Character("\(value)")), modifiers: [])
+            }
+        }
     }
 
     @ViewBuilder private var footer: some View {
@@ -261,7 +294,7 @@ struct RatingView: View {
     }
 
     private var skipButton: some View {
-        Button("Skip") { onRate(nil) }
+        Button("Skip") { onRate(nil, note) }
             .buttonStyle(.plain)
             .handCursor()
             .font(.callout)

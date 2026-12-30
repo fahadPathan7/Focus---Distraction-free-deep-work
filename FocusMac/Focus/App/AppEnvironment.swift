@@ -25,6 +25,7 @@ final class AppEnvironment {
     let router = AppRouter()
     let notifier = NotificationScheduler()
     let chimes = ChimePlayer()
+    let ambient = AmbientSoundPlayer()
     let server: LocalServer
     let launchAtLogin = LaunchAtLogin()
 
@@ -35,7 +36,9 @@ final class AppEnvironment {
     private let ratingPanel = RatingPanelController()
     private let breakOverPanel = BreakOverPanelController()
     private let warningPanel = WarningPanelController()
+    private let idlePanel = IdleReturnPanelController()
     private var appWatcher: AppWatcher?
+    private var idleMonitor: IdleMonitor?
     private var wakeObserver: NSObjectProtocol?
     private var dayObserver: NSObjectProtocol?
     private var rolloverItem: DispatchWorkItem?
@@ -116,17 +119,21 @@ final class AppEnvironment {
 
         let popover = PopoverController(rootView: inject(PopoverRootView()), clock: popoverClock)
         self.popover = popover
-        let statusItem = StatusItemController(engine: engine)
+        let statusItem = StatusItemController(engine: engine, prefs: prefs, store: store)
         statusItem.onClick = { [weak self] in self?.togglePopover() }
+        statusItem.onOptionClick = { [weak self] in self?.handleOptionClick() }
+        statusItem.makeContextMenu = { [weak self] in self?.buildQuickMenu() ?? NSMenu() }
         self.statusItem = statusItem
 
         engine.onTick = { [weak self] in
             guard let self else { return }
             self.statusItem?.update()
+            self.ambient.update(mode: self.prefs.ambientSound, isActivelyFocusing: self.engine.isActivelyFocusing)
             if self.popover?.isShown == true { self.popoverClock.date = Date() }
-            // Started another way (popover, hotkey): the prompt is no longer needed.
-            if engine.focusRun != nil { breakOverPanel.dismiss() }
+            // Started another way (popover, hotkey) or extended break: the prompt is no longer needed.
+            if engine.focusRun != nil || engine.breakRun != nil { breakOverPanel.dismiss() }
             self.appWatcher?.sessionChanged()
+            self.idleMonitor?.sessionChanged()
         }
         engine.onEvent = { [weak self] event in self?.handle(event) }
         engine.onLinkedGoalCompleted = { [weak self] id, day in
@@ -134,6 +141,15 @@ final class AppEnvironment {
         }
 
         appWatcher = AppWatcher(engine: engine, prefs: prefs, store: store, panel: warningPanel)
+        idleMonitor = IdleMonitor(engine: engine, prefs: prefs, store: store) { [weak self] idleSeconds, subjectName in
+            self?.idlePanel.show(
+                idleSeconds: idleSeconds,
+                subjectName: subjectName,
+                onKeep: {},
+                onTrim: { [weak self] in _ = self?.engine.trimIdle(seconds: idleSeconds) }
+            )
+        }
+        trackMenuBarAndAmbient()
         configureServer()
         configureHotKey()
 
@@ -267,6 +283,89 @@ final class AppEnvironment {
         DispatchQueue.main.asyncAfter(deadline: .now() + next.timeIntervalSinceNow + 1, execute: item)
     }
 
+    private func trackMenuBarAndAmbient() {
+        withObservationTracking {
+            ambient.update(mode: prefs.ambientSound, isActivelyFocusing: engine.isActivelyFocusing)
+            _ = prefs.showTopicInMenuBar
+            _ = prefs.idleCheckEnabled
+            statusItem?.update()
+            idleMonitor?.sessionChanged()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.trackMenuBarAndAmbient() }
+        }
+    }
+
+    private func handleOptionClick() {
+        if engine.focusRun != nil {
+            engine.togglePause()
+        } else if let subject = store.nextSubjectID(preferring: prefs.lastSubjectID) {
+            let minutes = prefs.lastLengthIsCustom
+                ? Preferences.clampSession(prefs.lastSessionMinutes)
+                : Preferences.nearest(prefs.lastSessionMinutes, in: prefs.focusPresets)
+            engine.startFocus(subjectID: subject, minutes: minutes)
+        }
+    }
+
+    private func buildQuickMenu() -> NSMenu {
+        let menu = NSMenu()
+        switch engine.phase {
+        case .idle:
+            if let subject = store.nextSubjectID(preferring: prefs.lastSubjectID) {
+                let minutes = prefs.lastLengthIsCustom
+                    ? Preferences.clampSession(prefs.lastSessionMinutes)
+                    : Preferences.nearest(prefs.lastSessionMinutes, in: prefs.focusPresets)
+                menu.addItem(makeMenuItem("Start Focus · \(store.subjectName(subject)) (\(minutes)m)") { [weak self] in
+                    self?.engine.startFocus(subjectID: subject, minutes: minutes)
+                })
+                menu.addItem(.separator())
+            }
+        case .focusing(let run):
+            menu.addItem(makeMenuItem(run.isPaused ? "Resume Session" : "Pause Session") { [weak self] in
+                self?.engine.togglePause()
+            })
+            menu.addItem(makeMenuItem("Stop Session") { [weak self] in
+                self?.engine.stop()
+            })
+            let soundSub = NSMenu()
+            for mode in AmbientSoundMode.allCases {
+                let item = makeMenuItem(mode.label) { [weak self] in
+                    self?.prefs.ambientSound = mode
+                }
+                item.state = prefs.ambientSound == mode ? .on : .off
+                soundSub.addItem(item)
+            }
+            let soundItem = NSMenuItem(title: "Ambient Sound", action: nil, keyEquivalent: "")
+            soundItem.submenu = soundSub
+            menu.addItem(soundItem)
+            menu.addItem(.separator())
+        case .onBreak:
+            menu.addItem(makeMenuItem("Break +5 min") { [weak self] in _ = self?.engine.extendBreak(minutes: 5) })
+            menu.addItem(makeMenuItem("Break +10 min") { [weak self] in _ = self?.engine.extendBreak(minutes: 10) })
+            menu.addItem(makeMenuItem("Skip Break") { [weak self] in self?.engine.skipBreak() })
+            if let subject = store.nextSubjectID(preferring: prefs.lastSubjectID) {
+                menu.addItem(makeMenuItem("Start \(store.subjectName(subject))") { [weak self] in
+                    guard let self else { return }
+                    self.engine.startFocus(subjectID: subject, minutes: self.prefs.lastSessionMinutes)
+                })
+            }
+            menu.addItem(.separator())
+        }
+
+        menu.addItem(makeMenuItem("Stats…") { [weak self] in self?.router.openStats() })
+        menu.addItem(makeMenuItem("Settings…") { [weak self] in self?.router.openSettings(.general) })
+        menu.addItem(.separator())
+        menu.addItem(makeMenuItem("Quit Focus") { [weak self] in self?.router.quit() })
+        return menu
+    }
+
+    private func makeMenuItem(_ title: String, action: @escaping () -> Void) -> NSMenuItem {
+        let box = MenuActionBox(action)
+        let item = NSMenuItem(title: title, action: #selector(MenuActionBox.invoke), keyEquivalent: "")
+        item.target = box
+        item.representedObject = box
+        return item
+    }
+
     // MARK: - Popover
 
     func togglePopover() {
@@ -286,6 +385,7 @@ final class AppEnvironment {
         case .focusCompleted(let pending):
             chimes.play(.focusEnd)
             warningPanel.dismiss()
+            idlePanel.dismiss()
             breakOverPanel.dismiss()
             showRating(pending)
         case .ratingRequested(let pending):
@@ -295,6 +395,7 @@ final class AppEnvironment {
             showBreakOver()
         case .stopped:
             warningPanel.dismiss()
+            idlePanel.dismiss()
         }
     }
 
@@ -304,8 +405,8 @@ final class AppEnvironment {
         let topics = store.snapshots.first(where: { $0.id == pending.sessionID })?.topics
         let name = topics.map(store.topicNames) ?? store.subjectName(pending.subjectID)
         ratingPanel.show(engine: engine, pending: pending, subjectName: name,
-                         breakMinutes: breakMinutes) { rating in
-            engine.rate(rating)
+                         breakMinutes: breakMinutes) { rating, note in
+            engine.rate(rating, note: note)
         }
     }
 
@@ -318,7 +419,8 @@ final class AppEnvironment {
         breakOverPanel.show(store: store, engine: engine, subjectID: subjectID,
                             minutes: minutes, breakMinutes: prefs.lastBreakMinutes,
                             focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
-                            below: { [weak self] screen in self?.ratingPanel.visibleWindow(on: screen) }) { topic, minutes, breakMinutes in
+                            below: { [weak self] screen in self?.ratingPanel.visibleWindow(on: screen) },
+                            onExtendBreak: { extra in _ = engine.extendBreak(minutes: extra) }) { topic, minutes, breakMinutes in
             prefs.lastSubjectID = topic
             prefs.lastSessionMinutes = minutes
             prefs.lastLengthIsCustom = !prefs.focusPresets.contains(minutes)
@@ -409,4 +511,10 @@ final class AppEnvironment {
             HotKeyCenter.shared.unregister()
         }
     }
+}
+
+private final class MenuActionBox: NSObject {
+    private let closure: () -> Void
+    init(_ closure: @escaping () -> Void) { self.closure = closure }
+    @objc func invoke() { closure() }
 }

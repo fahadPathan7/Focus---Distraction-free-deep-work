@@ -128,6 +128,7 @@ final class HistoryStore: SessionRecorder {
                                    endedAt: s.endedAt, plannedMinutes: s.plannedMinutes,
                                    focusedSeconds: s.focusedSeconds, completed: s.completed)
         session.intention = s.intention
+        session.note = s.note
         if let gaps = s.gaps {
             session.pauseData = try? JSONEncoder().encode(PauseHistory(offsets: s.pauseOffsets, gaps: gaps))
         } else if !s.pauseOffsets.isEmpty {
@@ -180,6 +181,54 @@ final class HistoryStore: SessionRecorder {
             snapshots[index] = session.snapshot
             revision += 1
         }
+    }
+
+    func setNote(_ note: String?, sessionID: UUID) {
+        guard let session = sessionModel(sessionID) else { return }
+        let cleaned = note.map {
+            String($0.replacingOccurrences(of: #"\R"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(SessionEngine.noteLimit))
+        }
+        session.note = (cleaned?.isEmpty == false) ? cleaned : nil
+        guard save() else { return }
+        if let index = snapshots.firstIndex(where: { $0.id == sessionID }) {
+            snapshots[index] = session.snapshot
+            revision += 1
+        }
+    }
+
+    /// Most recent non-empty reflection note for `subjectID`.
+    func latestNote(for subjectID: UUID) -> String? {
+        for s in snapshots.reversed() {
+            let latestTopic = s.topics.latestSubjectID ?? s.subjectID
+            if latestTopic == subjectID, let note = s.note, !note.isEmpty {
+                return note
+            }
+        }
+        return nil
+    }
+
+    /// Manually logs an offline/paper study session.
+    @discardableResult
+    func logOfflineSession(subjectID: UUID, startedAt: Date, durationMinutes: Int,
+                           rating: Int? = nil, note: String? = nil) -> UUID? {
+        guard subject(subjectID) != nil else { return nil }
+        let clamped = min(360, max(5, durationMinutes))
+        let focused = Double(clamped * 60)
+        let id = UUID()
+        let cleanedNote = note.map {
+            String($0.replacingOccurrences(of: #"\R"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(SessionEngine.noteLimit))
+        }
+        record(FinishedSession(id: id, subjectID: subjectID, startedAt: startedAt,
+                               endedAt: startedAt.addingTimeInterval(focused),
+                               plannedMinutes: clamped, focusedSeconds: focused,
+                               completed: true, slips: [],
+                               note: (cleanedNote?.isEmpty == false) ? cleanedNote : nil))
+        if let rating { setRating(min(5, max(1, rating)), sessionID: id) }
+        return id
     }
 
     func correctTopic(sessionID: UUID, expectedTopics: TopicTimeline, segment: Int, subjectID: UUID) -> Bool {
@@ -272,7 +321,7 @@ final class HistoryStore: SessionRecorder {
     func exportCSV() -> String {
         let date = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
         let time = Date.ISO8601FormatStyle(timeZone: .current).time(includingFractionalSeconds: false)
-        var lines = ["date,start,end,topic,planned_min,focused_min,completed,rating,slips,pauses,topic_breakdown"]
+        var lines = ["date,start,end,topic,planned_min,focused_min,completed,rating,slips,pauses,topic_breakdown,note"]
         for s in snapshots {
             let topics = s.topics
             let breakdown = topics.subjectIDs.enumerated().map { index, id in
@@ -286,7 +335,7 @@ final class HistoryStore: SessionRecorder {
                 s.startedAt.formatted(date), s.startedAt.formatted(time), s.endedAt.formatted(time),
                 name, "\(s.plannedMinutes)", String(format: "%.1f", s.focusedSeconds / 60),
                 s.completed ? "yes" : "no", s.rating.map(String.init) ?? "", "\(s.continuedSlips)",
-                "\(s.pauseOffsets.count)", csvField(breakdown),
+                "\(s.pauseOffsets.count)", csvField(breakdown), csvField(s.note ?? ""),
             ].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

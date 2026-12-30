@@ -207,6 +207,7 @@ struct TimerDial: View {
     var caption: String
     var tint: Color
     var dimmed = false
+    var endsAt: Date? = nil
 
     var body: some View {
         ZStack {
@@ -222,6 +223,12 @@ struct TimerDial: View {
                 Text(caption)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if !dimmed, let endsAt {
+                    Text("Ends at \(endsAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 1)
+                }
             }
             .frame(width: 156)
         }

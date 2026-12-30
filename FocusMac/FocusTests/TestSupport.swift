@@ -11,6 +11,7 @@ final class FakeRecorder: SessionRecorder {
     var recorded: [FinishedSession] = []
     var deleted: [UUID] = []
     var ratings: [UUID: Int] = [:]
+    var notes: [UUID: String] = [:]
 
     func record(_ session: FinishedSession) { recorded.append(session) }
     func reopenSession(id: UUID) -> TopicTimeline? {
@@ -23,6 +24,7 @@ final class FakeRecorder: SessionRecorder {
         recorded.removeAll { $0.id == id }
     }
     func setRating(_ rating: Int, sessionID: UUID) { ratings[sessionID] = rating }
+    func setNote(_ note: String?, sessionID: UUID) { notes[sessionID] = note }
 }
 
 final class FakeNotifier: EngineNotifying {

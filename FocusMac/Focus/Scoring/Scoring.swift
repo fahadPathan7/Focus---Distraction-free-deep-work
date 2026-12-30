@@ -20,6 +20,7 @@ nonisolated struct SessionSnapshot: Identifiable, Hashable, Sendable {
     var intention: String?
     var responses: [SlipDraft] = []
     var gaps: [FocusGap]?
+    var note: String? = nil
     var topics: TopicTimeline { TopicTimeline(initialSubjectID: subjectID, changes: topicChanges) }
 
     /// Lengths of the unbroken pieces of the session.

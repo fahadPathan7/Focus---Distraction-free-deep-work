@@ -7,6 +7,7 @@ final class BreakOverPanelController {
 
     func show(store: HistoryStore, engine: SessionEngine, subjectID: UUID, minutes: Int, breakMinutes: Int,
               focusOptions: [Int], breakOptions: [Int], below other: (NSScreen) -> NSWindow?,
+              onExtendBreak: @escaping (Int) -> Void = { _ in },
               onStart: @escaping (_ topic: UUID, _ minutes: Int, _ breakMinutes: Int) -> Void) {
         panels.show(placement: { screen in other(screen).map { .below($0) } ?? .center }) {
             BreakOverView(store: store, subjectID: subjectID, focusOptions: focusOptions,
@@ -15,6 +16,11 @@ final class BreakOverPanelController {
                               guard let self, self.panels.isVisible else { return }
                               self.dismiss()
                               onStart(topic, minutes, rest)
+                          },
+                          onExtendBreak: { [weak self] extra in
+                              guard let self, self.panels.isVisible else { return }
+                              self.dismiss()
+                              onExtendBreak(extra)
                           },
                           onLater: { [weak self] in self?.dismiss() })
                 .environment(engine)
@@ -31,6 +37,7 @@ struct BreakOverView: View {
     var focusOptions: [Int]
     var breakOptions: [Int]
     var onStart: (_ topic: UUID, _ minutes: Int, _ breakMinutes: Int) -> Void
+    var onExtendBreak: (Int) -> Void
     var onLater: () -> Void
 
     /// Both start as what you just used, so Return repeats the last session.
@@ -44,7 +51,9 @@ struct BreakOverView: View {
 
     init(store: HistoryStore, subjectID: UUID, focusOptions: [Int], breakOptions: [Int],
          minutes: Int, breakMinutes: Int,
-         onStart: @escaping (UUID, Int, Int) -> Void, onLater: @escaping () -> Void) {
+         onStart: @escaping (UUID, Int, Int) -> Void,
+         onExtendBreak: @escaping (Int) -> Void = { _ in },
+         onLater: @escaping () -> Void) {
         self.store = store
         _topic = State(initialValue: subjectID)
         // A custom length used last time gets its own button.
@@ -52,6 +61,7 @@ struct BreakOverView: View {
         self.breakOptions = breakMinutes == Preferences.noBreak
             ? breakOptions : Preferences.menuOptions(breakOptions + [breakMinutes])
         self.onStart = onStart
+        self.onExtendBreak = onExtendBreak
         self.onLater = onLater
         lastMinutes = minutes
         lastBreak = breakMinutes
@@ -141,6 +151,30 @@ struct BreakOverView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
+
+            // More break +5m / +10m row
+            HStack(spacing: Spacing.s) {
+                Label("More break", systemImage: "cup.and.saucer")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ForEach([5, 10], id: \.self) { extra in
+                    Button {
+                        onExtendBreak(extra)
+                    } label: {
+                        Text("+\(extra)m")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.breakTint)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.breakTint.opacity(0.14), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.breakTint.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .handCursor()
+                    .help("Extend break by \(extra) minutes")
+                }
+            }
 
             // Action buttons
             HStack(spacing: Spacing.s) {

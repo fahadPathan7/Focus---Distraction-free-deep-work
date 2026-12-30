@@ -22,6 +22,7 @@ struct FocusingView: View {
             HStack(spacing: Spacing.s) {
                 topicMenu
                 Spacer()
+                ambientMenu
                 StatePill(text: run.isPaused ? "Paused" : "Focus",
                           tint: run.isPaused ? .secondary : .focusTint)
             }
@@ -58,12 +59,40 @@ struct FocusingView: View {
         .onChange(of: run.sessionID) { _, _ in closeTopics() }
     }
 
+    private var ambientMenu: some View {
+        Menu {
+            ForEach(AmbientSoundMode.allCases) { mode in
+                Button {
+                    prefs.ambientSound = mode
+                } label: {
+                    Label(mode.label, systemImage: prefs.ambientSound == mode ? "checkmark" : mode.symbol)
+                }
+            }
+        } label: {
+            Image(systemName: prefs.ambientSound.symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(prefs.ambientSound == .off ? Color.secondary : Color.focusTint)
+                .frame(width: 24, height: 22)
+                .background(
+                    (prefs.ambientSound == .off ? Color.primary.opacity(0.06) : Color.focusTint.opacity(0.14)),
+                    in: Capsule()
+                )
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .handCursor()
+        .help("Ambient sound: \(prefs.ambientSound.label)")
+        .accessibilityLabel("Ambient sound, \(prefs.ambientSound.label)")
+    }
+
     private func dial(at date: Date) -> some View {
         TimerDial(remaining: run.remaining(at: date),
                   progress: run.progress(at: date),
                   caption: "of \(run.plannedMinutes) min",
                   tint: .focusTint,
-                  dimmed: run.isPaused)
+                  dimmed: run.isPaused,
+                  endsAt: run.endsAt)
     }
 
     private var timerControls: some View {
@@ -265,9 +294,28 @@ struct BreakView: View {
                 TimerDial(remaining: remaining,
                           progress: breakRun.duration > 0 ? 1 - remaining / breakRun.duration : 1,
                           caption: "break",
-                          tint: .breakTint)
+                          tint: .breakTint,
+                          endsAt: breakRun.endsAt)
             }
             .padding(.vertical, Spacing.xs)
+
+            HStack(spacing: Spacing.s) {
+                ForEach([5, 10], id: \.self) { extra in
+                    Button {
+                        _ = engine.extendBreak(minutes: extra)
+                    } label: {
+                        Text("+\(extra)m break")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.breakTint)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.breakTint.opacity(0.13), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .handCursor()
+                    .help("Add \(extra) minutes to this break")
+                }
+            }
 
             Text(suggestion)
                 .font(.callout)

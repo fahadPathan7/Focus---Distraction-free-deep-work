@@ -179,6 +179,41 @@ struct HistoryStoreTests {
         #expect(store.snapshots.isEmpty && store.subjects.isEmpty && store.dayTotals.isEmpty)
     }
 
+    @Test func logsOfflineSessionAndTracksLatestTopicNoteAndMigratesV4() throws {
+        let store = try makeStore(["Math", "Physics"])
+        let math = try #require(store.activeSubjects.first?.id)
+        let start = Date.now.addingTimeInterval(-3600)
+        let id = try #require(store.logOfflineSession(subjectID: math, startedAt: start,
+                                                      durationMinutes: 40, rating: 5,
+                                                      note: "Read Chapter 5 on paper"))
+        #expect(store.snapshots.first?.id == id)
+        #expect(store.snapshots.first?.focusedSeconds == 2400)
+        #expect(store.snapshots.first?.rating == 5)
+        #expect(store.latestNote(for: math) == "Read Chapter 5 on paper")
+        try expectSameAsFullRead(store)
+
+        // Verify V4 -> V5 lightweight migration
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Focus.store")
+        let oldID = UUID()
+        do {
+            let schema = Schema(versionedSchema: FocusSchemaV4.self)
+            let old = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let s = FocusSchemaV4.FocusSession(id: oldID, subject: nil, startedAt: .now, endedAt: .now,
+                                               plannedMinutes: 30, focusedSeconds: 1800, completed: true, rating: 4)
+            s.intention = "Practice problems"
+            old.mainContext.insert(s)
+            try old.mainContext.save()
+        }
+        let migrated = try Persistence.makeContainer(url: url)
+        let migratedStore = HistoryStore(context: migrated.mainContext)
+        #expect(migratedStore.snapshots.first?.id == oldID)
+        #expect(migratedStore.snapshots.first?.intention == "Practice problems")
+        #expect(migratedStore.snapshots.first?.note == nil)
+    }
+
     /// What the lists hold after a change must be what reading the store again gives.
     private func expectSameAsFullRead(_ store: HistoryStore) throws {
         let snapshots = store.snapshots, totals = store.dayTotals

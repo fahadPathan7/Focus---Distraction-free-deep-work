@@ -12,6 +12,7 @@ final class SessionEngine {
     static let overdueThreshold: TimeInterval = 60
 
     static let intentionLimit = 30
+    static let noteLimit = 80
     private var intentionDraft = ""
     var nextIntention: String {
         get { intentionDraft }
@@ -164,6 +165,45 @@ final class SessionEngine {
         changed()
     }
 
+    /// Adds `minutes` to the current break, or starts a fresh break extension when a break just ended.
+    @discardableResult
+    func extendBreak(minutes: Int) -> Bool {
+        guard minutes > 0, focusRun == nil else { return false }
+        finalizeUndo()
+        let now = clock.now
+        let delta = Double(minutes * 60)
+        if var running = breakRun, running.endsAt > now {
+            running.endsAt = running.endsAt.addingTimeInterval(delta)
+            phase = .onBreak(running)
+            notifier.scheduleBreakEnd(at: running.endsAt)
+        } else {
+            let endsAt = now.addingTimeInterval(delta)
+            phase = .onBreak(BreakRun(startedAt: now, endsAt: endsAt))
+            notifier.scheduleBreakEnd(at: endsAt)
+        }
+        changed()
+        return true
+    }
+
+    /// Subtracts `seconds` of idle away-time from the active focus session and records the gap.
+    @discardableResult
+    func trimIdle(seconds: Double) -> Bool {
+        guard seconds > 0, var run = focusRun else { return false }
+        let now = clock.now
+        let currentFocused = run.focused(at: now)
+        let trimmed = min(currentFocused, seconds)
+        guard trimmed > 0 else { return false }
+        let newFocused = max(0, currentFocused - trimmed)
+        run.accumulated = newFocused
+        run.noteInterruption(from: now.addingTimeInterval(-trimmed), to: now, at: newFocused)
+        if !run.isPaused { run.runningSince = now }
+        phase = .focusing(run)
+        notifier.cancelAll()
+        if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
+        changed()
+        return true
+    }
+
     static let extensionWindow: TimeInterval = 60
 
     func extensionOptions(for id: UUID, at now: Date) -> [Int] {
@@ -195,10 +235,18 @@ final class SessionEngine {
         return true
     }
 
-    /// `nil` skips rating.
-    func rate(_ rating: Int?) {
+    /// `nil` skips rating. An optional reflection `note` is stored even if rating is skipped.
+    func rate(_ rating: Int?, note: String? = nil) {
         guard let pending = pendingRating else { return }
         if let rating { recorder.setRating(min(5, max(1, rating)), sessionID: pending.sessionID) }
+        if let note {
+            let cleaned = String(note.replacingOccurrences(of: #"\R"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(Self.noteLimit))
+            if !cleaned.isEmpty {
+                recorder.setNote(cleaned, sessionID: pending.sessionID)
+            }
+        }
         pendingRating = nil
         changed()
     }

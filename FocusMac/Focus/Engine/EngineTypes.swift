@@ -178,6 +178,7 @@ nonisolated struct FinishedSession: Equatable, Sendable {
     var topicChanges: [TopicChange] = []
     var intention: String?
     var gaps: [FocusGap]?
+    var note: String? = nil
 }
 
 nonisolated struct PersistedEngineState: Codable, Equatable, Sendable {
@@ -217,6 +218,11 @@ protocol SessionRecorder: AnyObject {
     func reopenSession(id: UUID) -> TopicTimeline?
     func deleteSession(id: UUID)
     func setRating(_ rating: Int, sessionID: UUID)
+    func setNote(_ note: String?, sessionID: UUID)
+}
+
+extension SessionRecorder {
+    func setNote(_ note: String?, sessionID: UUID) {}
 }
 
 protocol EngineNotifying: AnyObject {

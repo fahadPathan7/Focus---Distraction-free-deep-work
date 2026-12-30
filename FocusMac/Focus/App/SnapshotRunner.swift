@@ -63,7 +63,7 @@ enum SnapshotRunner {
                                                             expiresAt: now.addingTimeInterval(60)))
             }) { AnyView(env.inject(PopoverRootView())) },
             Job(name: "rating", prepare: { engine.debugSet(phase: .idle, pendingRating: pending) }) {
-                AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10, engine: engine) { _ in })
+                AnyView(RatingView(pending: pending, subjectName: "Math", breakMinutes: 10, engine: engine) { _, _ in })
             },
             Job(name: "break-over") {
                 AnyView(BreakOverView(store: env.store, subjectID: math, focusOptions: [20, 30, 45, 50, 60], breakOptions: [5, 10, 15, 20, 30],

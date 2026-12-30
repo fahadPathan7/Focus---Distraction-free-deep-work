@@ -1,6 +1,28 @@
 import Foundation
 import Observation
 
+nonisolated enum AmbientSoundMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case off
+    case brownNoise
+    case softRain
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .off: "Off"
+        case .brownNoise: "Brown Noise"
+        case .softRain: "Soft Rain"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .off: "speaker.slash"
+        case .brownNoise: "waveform"
+        case .softRain: "cloud.drizzle"
+        }
+    }
+}
+
 nonisolated struct DistractingApp: Codable, Hashable, Identifiable, Sendable {
     var bundleID: String
     var name: String
@@ -50,6 +72,9 @@ final class Preferences {
 
     var lastSubjectID: UUID? { didSet { defaults.set(lastSubjectID?.uuidString, forKey: Keys.lastSubject) } }
     var soundsOn: Bool { didSet { defaults.set(soundsOn, forKey: Keys.sounds) } }
+    var ambientSound: AmbientSoundMode { didSet { defaults.set(ambientSound.rawValue, forKey: Keys.ambientSound) } }
+    var idleCheckEnabled: Bool { didSet { defaults.set(idleCheckEnabled, forKey: Keys.idleCheckEnabled) } }
+    var showTopicInMenuBar: Bool { didSet { defaults.set(showTopicInMenuBar, forKey: Keys.showTopicInMenuBar) } }
     var hotKeyEnabled: Bool { didSet { defaults.set(hotKeyEnabled, forKey: Keys.hotKeyEnabled) } }
     var hotKey: HotKeyCombo { didSet { store(hotKey, Keys.hotKey) } }
     var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.onboarding) } }
@@ -192,6 +217,9 @@ final class Preferences {
         lastBreakMinutes = storedBreak == Self.noBreak ? Self.noBreak : Self.clamp(storedBreak, Self.breakRange)
         lastSubjectID = defaults.string(forKey: Keys.lastSubject).flatMap(UUID.init(uuidString:))
         soundsOn = defaults.object(forKey: Keys.sounds) as? Bool ?? true
+        ambientSound = defaults.string(forKey: Keys.ambientSound).flatMap(AmbientSoundMode.init(rawValue:)) ?? .off
+        idleCheckEnabled = defaults.object(forKey: Keys.idleCheckEnabled) as? Bool ?? true
+        showTopicInMenuBar = defaults.object(forKey: Keys.showTopicInMenuBar) as? Bool ?? false
         hotKeyEnabled = defaults.object(forKey: Keys.hotKeyEnabled) as? Bool ?? true
         hotKey = Self.load(HotKeyCombo.self, Keys.hotKey, defaults) ?? .standard
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarding)
@@ -242,6 +270,9 @@ final class Preferences {
         static let breakPresets = "pref.breakPresets"
         static let lastSubject = "pref.lastSubjectID"
         static let sounds = "pref.soundsOn"
+        static let ambientSound = "pref.ambientSound"
+        static let idleCheckEnabled = "pref.idleCheckEnabled"
+        static let showTopicInMenuBar = "pref.showTopicInMenuBar"
         static let hotKeyEnabled = "pref.hotKeyEnabled"
         static let hotKey = "pref.hotKey"
         static let onboarding = "pref.hasCompletedOnboarding"

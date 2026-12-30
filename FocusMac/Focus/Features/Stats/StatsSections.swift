@@ -6,6 +6,7 @@ struct TodayStatsView: View {
     @Environment(StatsModel.self) private var model
     @Environment(HistoryStore.self) private var store
     @Environment(Preferences.self) private var prefs
+    @State private var showingOfflineLog = false
 
     var body: some View {
         let interval = model.interval
@@ -73,7 +74,29 @@ struct TodayStatsView: View {
             }
 
             VStack(alignment: .leading, spacing: Spacing.m) {
-                SectionHeader(title: "Sessions")
+                HStack {
+                    SectionHeader(title: "Sessions")
+                    Spacer()
+                    if !store.activeSubjects.isEmpty {
+                        Button {
+                            showingOfflineLog = true
+                        } label: {
+                            Label("Log Offline Study…", systemImage: "plus")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .handCursor()
+                        .help("Record textbook or paper study done away from your Mac")
+                        .popover(isPresented: $showingOfflineLog) {
+                            OfflineSessionForm(dayStart: interval.start, isToday: model.isAtToday) {
+                                showingOfflineLog = false
+                            }
+                            .padding(Spacing.l)
+                            .frame(width: 320)
+                        }
+                    }
+                }
                 if sessions.isEmpty {
                     ContentUnavailableView("No sessions",
                                            systemImage: "sun.max",
@@ -144,6 +167,13 @@ private struct SessionRow: View {
                         if let intention = session.intention {
                             Text(intention).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
+                        if let note = session.note {
+                            HStack(spacing: 4) {
+                                Image(systemName: "note.text").font(.caption2)
+                                Text(note).font(.caption).lineLimit(2)
+                            }
+                            .foregroundStyle(.secondary)
+                        }
                     }
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -197,6 +227,98 @@ private struct SessionRow: View {
         }
         .padding(.vertical, Spacing.s)
         .accessibilityElement(children: .contain)
+    }
+}
+
+private struct OfflineSessionForm: View {
+    @Environment(HistoryStore.self) private var store
+    @Environment(Preferences.self) private var prefs
+    var dayStart: Date
+    var isToday: Bool
+    var onDone: () -> Void
+
+    @State private var subjectID: UUID?
+    @State private var durationMinutes = 45
+    @State private var startedAt = Date.now
+    @State private var rating: Int? = 4
+    @State private var note = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text("Log offline study")
+                .font(.headline)
+
+            TopicMenu(title: "Topic", subjects: store.activeSubjects,
+                      selection: Binding(get: { resolvedSubject }, set: { subjectID = $0 }))
+
+            HStack {
+                Text("Duration")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                MinutesField(minutes: $durationMinutes, range: 5...240)
+            }
+
+            DatePicker("Started at", selection: $startedAt, displayedComponents: [.hourAndMinute])
+
+            HStack {
+                Text("Focus rating")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Rating", selection: $rating) {
+                    Text("Skip").tag(nil as Int?)
+                    ForEach(1...5, id: \.self) { r in
+                        Text("\(r) ★").tag(Optional(r))
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 90)
+            }
+
+            TextField("Where did you leave off? (optional)", text: $note)
+                .textFieldStyle(.roundedBorder)
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("Cancel", action: onDone)
+                    .keyboardShortcut(.cancelAction)
+                    .handCursor()
+                Button("Save Session") {
+                    if let topic = resolvedSubject {
+                        store.logOfflineSession(subjectID: topic, startedAt: normalizedStart,
+                                                durationMinutes: durationMinutes, rating: rating, note: note)
+                    }
+                    onDone()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(resolvedSubject == nil)
+                .handCursor()
+            }
+        }
+        .onAppear {
+            subjectID = store.nextSubjectID(preferring: prefs.lastSubjectID)
+            if isToday {
+                startedAt = Date.now.addingTimeInterval(-Double(durationMinutes * 60))
+            } else {
+                startedAt = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: dayStart) ?? dayStart
+            }
+        }
+    }
+
+    private var resolvedSubject: UUID? {
+        store.nextSubjectID(preferring: subjectID ?? prefs.lastSubjectID)
+    }
+
+    private var normalizedStart: Date {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.hour, .minute], from: startedAt)
+        let hour = comps.hour ?? 10
+        let minute = comps.minute ?? 0
+        // Hours 0..3 belong to the study day's post-midnight window (next calendar day).
+        let baseDay = hour < StudyDay.resetHour ? (cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart) : dayStart
+        return cal.date(bySettingHour: hour, minute: minute, second: 0, of: baseDay) ?? dayStart
     }
 }
 
