@@ -61,6 +61,7 @@
 		F0B3F7509FDEDE3AD15C790A /* AppWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D194BE0D4F07D6F7B1111749 /* AppWatcher.swift */; };
 		F65978B420E2D2CCE540E762 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1FD6F2369C665245E065972 /* Preferences.swift */; };
 		F7FA86EE9767AF31F1346330 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB6DC5EF0E6D5DC24F7CD49 /* AppDelegate.swift */; };
+		FE6DCF48CA7496ADFE4C47E3 /* BreakCountdownPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B3C75D76B7DB19FAC025DC /* BreakCountdownPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +94,7 @@
 		5BBC87A30B3F17A0887A9537 /* InsightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsTests.swift; sourceTree = "<group>"; };
 		5F9611B9CBF9A66BE06F7016 /* GoalSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalSettingsView.swift; sourceTree = "<group>"; };
 		6048242F51C781DC135D73F5 /* IdleMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleMonitor.swift; sourceTree = "<group>"; };
+		60B3C75D76B7DB19FAC025DC /* BreakCountdownPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakCountdownPanel.swift; sourceTree = "<group>"; };
 		6F473F030248C5DA252D8305 /* LocalServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalServer.swift; sourceTree = "<group>"; };
 		79A06F715AB5B3669BB4EE98 /* BreakOverPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakOverPanel.swift; sourceTree = "<group>"; };
 		7A10F00BAA4F861F63C6E876 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -137,6 +139,7 @@
 		0FA8C85164FD1C1128243360 /* Rating */ = {
 			isa = PBXGroup;
 			children = (
+				60B3C75D76B7DB19FAC025DC /* BreakCountdownPanel.swift */,
 				79A06F715AB5B3669BB4EE98 /* BreakOverPanel.swift */,
 				0175C494D66B9AD4D331C2AE /* RatingPanel.swift */,
 			);
@@ -453,6 +456,7 @@
 				7A36C4C74D86D0319A59B808 /* AppEnvironment.swift in Sources */,
 				F0B3F7509FDEDE3AD15C790A /* AppWatcher.swift in Sources */,
 				9FBC25F0A3663B18696FC7A6 /* AutoBackup.swift in Sources */,
+				FE6DCF48CA7496ADFE4C47E3 /* BreakCountdownPanel.swift in Sources */,
 				910086E263BE0F773661CAFE /* BreakOverPanel.swift in Sources */,
 				AEEA50AD07B70400026BA686 /* Components.swift in Sources */,
 				7B08CAFE03FD87DFD14D68CA /* DailyGoalsList.swift in Sources */,

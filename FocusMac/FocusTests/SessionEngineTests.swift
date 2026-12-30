@@ -469,6 +469,15 @@ struct SessionEngineTests {
         #expect(prompts.count == 1)
         #expect(prompts.first?.1 == "Math")
     }
+
+    @Test func breakCountdownUrgencyThresholds() {
+        #expect(BreakCountdownUrgency(remainingSeconds: 180) == .calm)
+        #expect(BreakCountdownUrgency(remainingSeconds: 120.1) == .calm)
+        #expect(BreakCountdownUrgency(remainingSeconds: 120) == .soon)
+        #expect(BreakCountdownUrgency(remainingSeconds: 60.1) == .soon)
+        #expect(BreakCountdownUrgency(remainingSeconds: 60) == .final)
+        #expect(BreakCountdownUrgency(remainingSeconds: 0) == .final)
+    }
 }
 
 import SwiftUI

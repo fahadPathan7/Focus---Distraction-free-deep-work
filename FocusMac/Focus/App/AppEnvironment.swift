@@ -34,6 +34,7 @@ final class AppEnvironment {
     private var popover: PopoverController?
     private var windows: WindowCoordinator?
     private let ratingPanel = RatingPanelController()
+    private let breakCountdownPanel = BreakCountdownPanelController()
     private let breakOverPanel = BreakOverPanelController()
     private let warningPanel = WarningPanelController()
     private let idlePanel = IdleReturnPanelController()
@@ -132,6 +133,7 @@ final class AppEnvironment {
             if self.popover?.isShown == true { self.popoverClock.date = Date() }
             // Started another way (popover, hotkey) or extended break: the prompt is no longer needed.
             if engine.focusRun != nil || engine.breakRun != nil { breakOverPanel.dismiss() }
+            if engine.breakRun == nil { breakCountdownPanel.dismiss() }
             self.appWatcher?.sessionChanged()
             self.idleMonitor?.sessionChanged()
         }
@@ -339,8 +341,8 @@ final class AppEnvironment {
             menu.addItem(soundItem)
             menu.addItem(.separator())
         case .onBreak:
-            menu.addItem(makeMenuItem("Break +5 min") { [weak self] in _ = self?.engine.extendBreak(minutes: 5) })
-            menu.addItem(makeMenuItem("Break +10 min") { [weak self] in _ = self?.engine.extendBreak(minutes: 10) })
+            menu.addItem(makeMenuItem("Break +5 min") { [weak self] in self?.extendBreakAndShow(5) })
+            menu.addItem(makeMenuItem("Break +10 min") { [weak self] in self?.extendBreakAndShow(10) })
             menu.addItem(makeMenuItem("Skip Break") { [weak self] in self?.engine.skipBreak() })
             if let subject = store.nextSubjectID(preferring: prefs.lastSubjectID) {
                 menu.addItem(makeMenuItem("Start \(store.subjectName(subject))") { [weak self] in
@@ -386,16 +388,25 @@ final class AppEnvironment {
             chimes.play(.focusEnd)
             warningPanel.dismiss()
             idlePanel.dismiss()
+            breakCountdownPanel.dismiss()
             breakOverPanel.dismiss()
             showRating(pending)
         case .ratingRequested(let pending):
             showRating(pending)
         case .breakEnded(let overdue):
+            breakCountdownPanel.dismiss()
             if !overdue { chimes.play(.breakEnd) }
             showBreakOver()
         case .stopped:
             warningPanel.dismiss()
             idlePanel.dismiss()
+            breakCountdownPanel.dismiss()
+        }
+    }
+
+    private func extendBreakAndShow(_ minutes: Int) {
+        if engine.extendBreak(minutes: minutes), engine.pendingRating == nil {
+            breakCountdownPanel.show(engine: engine)
         }
     }
 
@@ -405,8 +416,11 @@ final class AppEnvironment {
         let topics = store.snapshots.first(where: { $0.id == pending.sessionID })?.topics
         let name = topics.map(store.topicNames) ?? store.subjectName(pending.subjectID)
         ratingPanel.show(engine: engine, pending: pending, subjectName: name,
-                         breakMinutes: breakMinutes) { rating, note in
+                         breakMinutes: breakMinutes) { [weak self] rating, note in
             engine.rate(rating, note: note)
+            if engine.breakRun != nil {
+                self?.breakCountdownPanel.show(engine: engine)
+            }
         }
     }
 
@@ -420,7 +434,7 @@ final class AppEnvironment {
                             minutes: minutes, breakMinutes: prefs.lastBreakMinutes,
                             focusOptions: prefs.focusPresets, breakOptions: prefs.breakPresets,
                             below: { [weak self] screen in self?.ratingPanel.visibleWindow(on: screen) },
-                            onExtendBreak: { extra in _ = engine.extendBreak(minutes: extra) }) { topic, minutes, breakMinutes in
+                            onExtendBreak: { [weak self] extra in self?.extendBreakAndShow(extra) }) { topic, minutes, breakMinutes in
             prefs.lastSubjectID = topic
             prefs.lastSessionMinutes = minutes
             prefs.lastLengthIsCustom = !prefs.focusPresets.contains(minutes)
