@@ -118,59 +118,138 @@ struct WarningView: View {
     var onContinue: () -> Void
     var onPurpose: () -> Void
 
+    @State private var hoveredBack = false
+    @State private var hoveredPurpose = false
+    @State private var hoveredContinue = false
+
     var body: some View {
         VStack(spacing: Spacing.l) {
-            Image(systemName: "hourglass")
-                .font(.system(size: 30, weight: .medium))
-                .foregroundStyle(Color.warningTint)
-                .symbolRenderingMode(.hierarchical)
+            VStack(spacing: Spacing.m) {
+                ZStack {
+                    Circle()
+                        .fill(Color.warningTint.opacity(0.14))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "hourglass")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.warningTint)
+                }
                 .accessibilityHidden(true)
 
-            VStack(spacing: Spacing.xs) {
-                Text("You're in a focus session")
-                    .font(.title3.weight(.semibold))
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                Text("\(appName) can wait until your break.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, Spacing.xs)
+                VStack(spacing: Spacing.s) {
+                    Text("You're in a focus session")
+                        .font(.title3.weight(.semibold))
+
+                    Text(subtitle)
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.055), in: Capsule())
+
+                    Text("\(appName) can wait until your break.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                }
+                .multilineTextAlignment(.center)
             }
-            .multilineTextAlignment(.center)
 
             VStack(spacing: Spacing.m) {
                 Button(action: onGoBack) {
-                    Text("Go Back").frame(maxWidth: .infinity)
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.left")
+                            .font(.caption.weight(.semibold))
+                        Text("Go Back")
+                    }
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .background(
+                        Color.focusTint.opacity(hoveredBack ? 0.88 : 1),
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.plain)
                 .handCursor()
                 .keyboardShortcut(.defaultAction)
-                HStack(spacing: Spacing.m) {
-                    Button(action: onPurpose) {
-                        choice("I Need This", "For study, not a slip")
-                    }
-                    Button(action: onContinue) {
-                        choice("Continue Anyway", "Counts as a slip")
-                    }
+                .onHover { hoveredBack = $0 }
+
+                HStack(spacing: Spacing.s) {
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                    Text("or").font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
                 }
-                .buttonStyle(.glass)
-                .handCursor()
+
+                HStack(spacing: Spacing.s) {
+                    secondaryChoice(
+                        title: "I Need This",
+                        hint: "For study · no slip",
+                        icon: "book.closed",
+                        hovered: hoveredPurpose,
+                        hoverTint: .focusTint,
+                        action: onPurpose
+                    )
+                    .onHover { hoveredPurpose = $0 }
+
+                    secondaryChoice(
+                        title: "Continue",
+                        hint: "Counts as 1 slip",
+                        icon: "arrow.uturn.right",
+                        hovered: hoveredContinue,
+                        hoverTint: .warningTint,
+                        action: onContinue
+                    )
+                    .onHover { hoveredContinue = $0 }
+                }
             }
-            .controlSize(.large)
         }
         .padding(Spacing.xl)
-        .frame(width: 380)
+        .frame(width: 388)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .floatingPanelShadow()
     }
 
-    private func choice(_ title: String, _ hint: String) -> some View {
-        VStack(spacing: 1) {
-            Text(title)
-            Text(hint).font(.caption2).foregroundStyle(.secondary)
+    private func secondaryChoice(
+        title: String,
+        hint: String,
+        icon: String,
+        hovered: Bool,
+        hoverTint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(hovered ? hoverTint : .secondary)
+                    Text(title)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
+                Text(hint)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .padding(.horizontal, 8)
+            .background(
+                hovered ? hoverTint.opacity(0.13) : Color.primary.opacity(0.05),
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(
+                        hovered ? hoverTint.opacity(0.42) : Color.primary.opacity(0.1),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
+        .buttonStyle(.plain)
+        .handCursor()
     }
 }
