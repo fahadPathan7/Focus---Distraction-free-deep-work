@@ -4,7 +4,7 @@ A calm, local-only macOS menu bar study timer and progress tracker, paired with 
 
 ### Key Features
 - **Menu bar timer & quick actions** — pick a topic, length, optional intention, and break in one click (plus right-click menu & `⌥`-click instant start/pause, finish-time preview, and optional menu bar topic badge).
-- **Offline ambient focus audio** — built-in synthesized **Brown Noise** and **Soft Rain** that fade in automatically while focusing and pause on break.
+- **Offline ambient focus audio** — built-in synthesized **Brown Noise**, **Soft Rain**, and **40 Hz Gamma** (200 Hz / 240 Hz binaural beat) that fade in automatically while focusing and pause on break.
 - **Gentle distraction & idle checks** — soft reminders (never hard blocks) when opening distracting apps or websites, plus a smart 10+ min idle check (*Keep as offline study* vs. *Trim idle time*).
 - **YouTube Study Mode** — hides the home feed, Shorts, recommendations, autoplay, and comments while you focus, while keeping direct videos and search working normally.
 - **Session ratings, notes & extensions** — rate your focus (1–5), jot down a 1-line *"where I left off"* note (shown next time you pick that topic), extend focus by `+5/+10/+15m`, or extend breaks by `+5m` / `+10m`.

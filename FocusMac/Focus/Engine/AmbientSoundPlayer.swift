@@ -7,20 +7,31 @@ private nonisolated final class AmbientSynthState: @unchecked Sendable {
     private var lock = os_unfair_lock_s()
     private var targetMode: AmbientSoundMode = .off
     private var targetGain: Float = 0
+    private var sampleRate: Float = 44_100
 
-    // Audio-thread-only filter state
+    // Audio-thread-only filter & oscillator state
     private var currentGain: Float = 0
     private var brownL: Float = 0
     private var brownR: Float = 0
     private var rainLP_L: Float = 0
     private var rainLP_R: Float = 0
     private var dropEnv: Float = 0
+    private var phaseL: Float = 0   // 200 Hz left carrier
+    private var phaseR: Float = 0   // 240 Hz right carrier (240 - 200 = 40 Hz binaural gamma)
+    private var phase40: Float = 0  // Subtle 40 Hz pulse so speakers also carry the rhythm
     private var rng: UInt64 = 0x9E37_79B9_7F4A_7C15
+
+    func setSampleRate(_ rate: Double) {
+        os_unfair_lock_lock(&lock)
+        if rate > 0 { sampleRate = Float(rate) }
+        os_unfair_lock_unlock(&lock)
+    }
 
     func configure(mode: AmbientSoundMode, active: Bool) {
         os_unfair_lock_lock(&lock)
         targetMode = mode
-        targetGain = (active && mode != .off) ? 0.22 : 0
+        let nominalGain: Float = (mode == .gamma40Hz) ? 0.14 : 0.22
+        targetGain = (active && mode != .off) ? nominalGain : 0
         os_unfair_lock_unlock(&lock)
     }
 
@@ -39,7 +50,13 @@ private nonisolated final class AmbientSynthState: @unchecked Sendable {
         os_unfair_lock_lock(&lock)
         let mode = targetMode
         let goal = targetGain
+        let sr = sampleRate
         os_unfair_lock_unlock(&lock)
+
+        let twoPi = Float.pi * 2
+        let incL = twoPi * 200.0 / sr
+        let incR = twoPi * 240.0 / sr
+        let inc40 = twoPi * 40.0 / sr
 
         let smooth: Float = 0.0004
         for frame in 0..<frameCount {
@@ -74,6 +91,22 @@ private nonisolated final class AmbientSynthState: @unchecked Sendable {
                 let drop = dropEnv * wL * 0.5
                 outL = (rainLP_L * 1.35) + drop
                 outR = (rainLP_R * 1.35) + drop * 0.85
+            case .gamma40Hz:
+                // True 40 Hz binaural gamma (200 Hz Left / 240 Hz Right) + gentle 40 Hz pulse
+                // cushioned by a whisper-soft warm brown-noise bed to prevent pure-tone fatigue.
+                phaseL += incL
+                if phaseL >= twoPi { phaseL -= twoPi }
+                phaseR += incR
+                if phaseR >= twoPi { phaseR -= twoPi }
+                phase40 += inc40
+                if phase40 >= twoPi { phase40 -= twoPi }
+
+                brownL = (brownL + 0.018 * wL) / 1.018
+                brownR = (brownR + 0.018 * wR) / 1.018
+
+                let mod: Float = 0.85 + 0.15 * sin(phase40)
+                outL = sin(phaseL) * 0.72 * mod + brownL * 0.55
+                outR = sin(phaseR) * 0.72 * mod + brownR * 0.55
             }
 
             if channels.count >= 2 {
@@ -125,8 +158,10 @@ final class AmbientSoundPlayer {
         let engine = AVAudioEngine()
         let mixer = engine.mainMixerNode
         let outFormat = mixer.outputFormat(forBus: 0)
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: outFormat.sampleRate > 0 ? outFormat.sampleRate : 44_100,
+        let rate = outFormat.sampleRate > 0 ? outFormat.sampleRate : 44_100
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate,
                                          channels: 2) else { return }
+        synth.setSampleRate(rate)
         let node = Self.makeSourceNode(state: synth, format: format)
         engine.attach(node)
         engine.connect(node, to: mixer, format: format)

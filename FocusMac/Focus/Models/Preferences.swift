@@ -5,6 +5,7 @@ nonisolated enum AmbientSoundMode: String, CaseIterable, Codable, Sendable, Iden
     case off
     case brownNoise
     case softRain
+    case gamma40Hz
 
     var id: String { rawValue }
     var label: String {
@@ -12,6 +13,7 @@ nonisolated enum AmbientSoundMode: String, CaseIterable, Codable, Sendable, Iden
         case .off: "Off"
         case .brownNoise: "Brown Noise"
         case .softRain: "Soft Rain"
+        case .gamma40Hz: "40 Hz Gamma"
         }
     }
     var symbol: String {
@@ -19,6 +21,7 @@ nonisolated enum AmbientSoundMode: String, CaseIterable, Codable, Sendable, Iden
         case .off: "speaker.slash"
         case .brownNoise: "waveform"
         case .softRain: "cloud.drizzle"
+        case .gamma40Hz: "brain.head.profile"
         }
     }
 }
