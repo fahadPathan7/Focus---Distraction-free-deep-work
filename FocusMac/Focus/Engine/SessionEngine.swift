@@ -10,6 +10,7 @@ final class SessionEngine {
     static let minimumSavedSeconds: Double = 5 * 60
     static let undoWindow: TimeInterval = 5
     static let overdueThreshold: TimeInterval = 60
+    static let maxBreakExtensionMinutes = 10
 
     static let intentionLimit = 30
     static let noteLimit = 80
@@ -25,6 +26,8 @@ final class SessionEngine {
     private(set) var phase: EnginePhase = .idle
     private(set) var pendingRating: PendingRating?
     private(set) var undo: UndoInfo?
+    /// Most recently finished break, kept while idle so "Break's over" can show elapsed/idle time and remaining +5/+10m allowance.
+    private(set) var lastCompletedBreak: BreakRun?
 
     /// Break length in minutes, read when a break would start. 0 means no break.
     @ObservationIgnored var breakMinutes: () -> Int = { 10 }
@@ -75,6 +78,7 @@ final class SessionEngine {
     func startFocus(subjectID: UUID, minutes: Int, goalID: UUID? = nil, preset: GoalFocusPreset? = nil) {
         finalizeUndo()
         pendingRating?.resumable = nil
+        lastCompletedBreak = nil
         let now = clock.now
         let intention = (preset?.intention ?? nextIntention).trimmingCharacters(in: .whitespacesAndNewlines)
         if preset == nil { nextIntention = "" }
@@ -161,24 +165,39 @@ final class SessionEngine {
     func skipBreak() {
         guard breakRun != nil else { return }
         notifier.cancelAll()
+        lastCompletedBreak = nil
         phase = .idle
         changed()
     }
 
-    /// Adds `minutes` to the current break, or starts a fresh break extension when a break just ended.
+    /// Remaining break extension choices (`[5, 10]`, `[5]`, or `[]`), capped at 10 minutes total per break cycle.
+    var breakExtensionOptions: [Int] {
+        guard focusRun == nil else { return [] }
+        let used = breakRun?.extendedMinutes ?? lastCompletedBreak?.extendedMinutes ?? 0
+        return [5, 10].filter { $0 + used <= Self.maxBreakExtensionMinutes }
+    }
+
+    /// Adds `minutes` to the current break, or starts a fresh break extension when a break just ended (up to +10m total).
     @discardableResult
     func extendBreak(minutes: Int) -> Bool {
-        guard minutes > 0, focusRun == nil else { return false }
+        guard breakExtensionOptions.contains(minutes) else { return false }
         finalizeUndo()
         let now = clock.now
         let delta = Double(minutes * 60)
+        let used = breakRun?.extendedMinutes ?? lastCompletedBreak?.extendedMinutes ?? 0
         if var running = breakRun, running.endsAt > now {
             running.endsAt = running.endsAt.addingTimeInterval(delta)
+            running.extendedMinutes = used + minutes
+            lastCompletedBreak = nil
             phase = .onBreak(running)
             notifier.scheduleBreakEnd(at: running.endsAt)
         } else {
+            let prior = lastCompletedBreak?.totalDuration
             let endsAt = now.addingTimeInterval(delta)
-            phase = .onBreak(BreakRun(startedAt: now, endsAt: endsAt))
+            lastCompletedBreak = nil
+            phase = .onBreak(BreakRun(startedAt: now, endsAt: endsAt,
+                                      extendedMinutes: used + minutes,
+                                      priorSeconds: prior))
             notifier.scheduleBreakEnd(at: endsAt)
         }
         changed()
@@ -281,6 +300,7 @@ final class SessionEngine {
             }
         case .onBreak(let breakRun):
             if now >= breakRun.endsAt {
+                lastCompletedBreak = breakRun
                 phase = .idle
                 onEvent?(.breakEnded(overdue: now.timeIntervalSince(breakRun.endsAt) > Self.overdueThreshold))
                 changed()
@@ -309,9 +329,11 @@ final class SessionEngine {
                                     completed: true, resumable: eligible ? candidate : nil, intention: run.intention)
         let breakEnd = endedAt.addingTimeInterval(Double(minutes * 60))
         if minutes > 0, breakEnd > now {
+            lastCompletedBreak = nil
             phase = .onBreak(BreakRun(startedAt: endedAt, endsAt: breakEnd))
             notifier.scheduleBreakEnd(at: breakEnd)
         } else {
+            lastCompletedBreak = nil
             phase = .idle
         }
         pendingRating = pending

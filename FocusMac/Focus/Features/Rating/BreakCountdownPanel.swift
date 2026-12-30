@@ -161,7 +161,8 @@ struct BreakCountdownView: View {
                             .contentTransition(.numericText(countsDown: true))
                             .lineLimit(1)
                             .accessibilityLabel("\(Fmt.spoken(remaining)) left in break")
-                        Text("Ends at \(breakRun.endsAt.formatted(date: .omitted, time: .shortened))")
+                        let past = floor(breakRun.totalElapsed(at: context.date))
+                        Text("\(Fmt.timer(past)) past · Ends at \(breakRun.endsAt.formatted(date: .omitted, time: .shortened))")
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }

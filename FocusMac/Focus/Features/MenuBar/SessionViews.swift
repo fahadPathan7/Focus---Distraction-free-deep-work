@@ -299,21 +299,24 @@ struct BreakView: View {
             }
             .padding(.vertical, Spacing.xs)
 
-            HStack(spacing: Spacing.s) {
-                ForEach([5, 10], id: \.self) { extra in
-                    Button {
-                        _ = engine.extendBreak(minutes: extra)
-                    } label: {
-                        Text("+\(extra)m break")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Color.breakTint)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.breakTint.opacity(0.13), in: Capsule())
+            let extOptions = engine.breakExtensionOptions
+            if !extOptions.isEmpty {
+                HStack(spacing: Spacing.s) {
+                    ForEach(extOptions, id: \.self) { extra in
+                        Button {
+                            _ = engine.extendBreak(minutes: extra)
+                        } label: {
+                            Text("+\(extra)m break")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color.breakTint)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.breakTint.opacity(0.13), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .handCursor()
+                        .help("Add \(extra) minutes to this break")
                     }
-                    .buttonStyle(.plain)
-                    .handCursor()
-                    .help("Add \(extra) minutes to this break")
                 }
             }
 

@@ -341,8 +341,9 @@ final class AppEnvironment {
             menu.addItem(soundItem)
             menu.addItem(.separator())
         case .onBreak:
-            menu.addItem(makeMenuItem("Break +5 min") { [weak self] in self?.extendBreakAndShow(5) })
-            menu.addItem(makeMenuItem("Break +10 min") { [weak self] in self?.extendBreakAndShow(10) })
+            for extra in engine.breakExtensionOptions {
+                menu.addItem(makeMenuItem("Break +\(extra) min") { [weak self] in self?.extendBreakAndShow(extra) })
+            }
             menu.addItem(makeMenuItem("Skip Break") { [weak self] in self?.engine.skipBreak() })
             if let subject = store.nextSubjectID(preferring: prefs.lastSubjectID) {
                 menu.addItem(makeMenuItem("Start \(store.subjectName(subject))") { [weak self] in

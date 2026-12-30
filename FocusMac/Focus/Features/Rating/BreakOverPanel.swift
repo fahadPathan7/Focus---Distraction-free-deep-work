@@ -33,6 +33,7 @@ final class BreakOverPanelController {
 }
 
 struct BreakOverView: View {
+    @Environment(SessionEngine.self) private var engine
     var store: HistoryStore
     var focusOptions: [Int]
     var breakOptions: [Int]
@@ -46,6 +47,7 @@ struct BreakOverView: View {
     @State private var rest: LengthSelection
     @State private var hoveredLater = false
     @State private var hoveredStart = false
+    @State private var panelOpenedAt = Date.now
     private let lastMinutes: Int
     private let lastBreak: Int
 
@@ -98,6 +100,32 @@ struct BreakOverView: View {
                 VStack(spacing: Spacing.s) {
                     Text("Break's over")
                         .font(.title3.weight(.semibold))
+
+                    // Past break duration + live idle timer since break ended
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let endedBreak = engine.lastCompletedBreak
+                        let breakDoneSeconds = endedBreak?.totalDuration ?? Double(max(5, lastBreak) * 60)
+                        let idleSince = endedBreak?.endsAt ?? panelOpenedAt
+                        let idleSeconds = max(0, floor(context.date.timeIntervalSince(idleSince)))
+                        let isLongIdle = idleSeconds >= 60
+
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.caption2.weight(.semibold))
+                            Text("\(Fmt.duration(breakDoneSeconds)) break past")
+                            Text("·").opacity(0.5)
+                            Text("Idle \(Fmt.timer(idleSeconds))")
+                                .fontWeight(.semibold)
+                        }
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(isLongIdle ? Color.warningTint : Color.secondary)
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, 4)
+                        .background(
+                            (isLongIdle ? Color.warningTint.opacity(0.13) : Color.primary.opacity(0.055)),
+                            in: Capsule()
+                        )
+                    }
 
                     // Live next-session summary pill
                     HStack(spacing: 6) {
@@ -152,27 +180,30 @@ struct BreakOverView: View {
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
 
-            // More break +5m / +10m row
-            HStack(spacing: Spacing.s) {
-                Label("More break", systemImage: "cup.and.saucer")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                ForEach([5, 10], id: \.self) { extra in
-                    Button {
-                        onExtendBreak(extra)
-                    } label: {
-                        Text("+\(extra)m")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Color.breakTint)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.breakTint.opacity(0.14), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.breakTint.opacity(0.35), lineWidth: 1))
+            // More break +5m / +10m row (capped at +10m total per break cycle)
+            let extOptions = engine.breakExtensionOptions
+            if !extOptions.isEmpty {
+                HStack(spacing: Spacing.s) {
+                    Label("More break", systemImage: "cup.and.saucer")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    ForEach(extOptions, id: \.self) { extra in
+                        Button {
+                            onExtendBreak(extra)
+                        } label: {
+                            Text("+\(extra)m")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color.breakTint)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.breakTint.opacity(0.14), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.breakTint.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .handCursor()
+                        .help("Extend break by \(extra) minutes")
                     }
-                    .buttonStyle(.plain)
-                    .handCursor()
-                    .help("Extend break by \(extra) minutes")
                 }
             }
 

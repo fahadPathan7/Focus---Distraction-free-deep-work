@@ -127,9 +127,16 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
 nonisolated struct BreakRun: Codable, Equatable, Sendable {
     var startedAt: Date
     var endsAt: Date
+    /// Total extension minutes added during this break cycle (capped at `SessionEngine.maxBreakExtensionMinutes`).
+    var extendedMinutes: Int?
+    /// Break seconds already completed before an extension started from "Break's over".
+    var priorSeconds: Double?
 
     var duration: Double { endsAt.timeIntervalSince(startedAt) }
+    var totalDuration: Double { (priorSeconds ?? 0) + max(0, duration) }
     func remaining(at now: Date) -> Double { max(0, endsAt.timeIntervalSince(now)) }
+    func elapsed(at now: Date) -> Double { max(0, min(duration, now.timeIntervalSince(startedAt))) }
+    func totalElapsed(at now: Date) -> Double { (priorSeconds ?? 0) + elapsed(at: now) }
 }
 
 nonisolated enum EnginePhase: Codable, Equatable, Sendable {

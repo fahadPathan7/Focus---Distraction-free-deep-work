@@ -399,25 +399,50 @@ struct SessionEngineTests {
         #expect(h.recorder.recorded.first?.pauseOffsets == expected)
     }
 
-    @Test func extendBreakAddsFiveAndTenMinutesAndRestartsAfterBreakEnds() {
-        let h = EngineHarness(breakMinutes: 10)
+    @Test func extendBreakCapsAtTenMinutesAndTracksCompletedBreakAndIdleTime() {
+        let h = EngineHarness(breakMinutes: 5)
         h.engine.startFocus(subjectID: subject, minutes: 25)
         h.clock.advance(25 * 60)
         h.engine.tick()
+        #expect(h.engine.breakExtensionOptions == [5, 10])
+        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 300) < 0.001)
+
+        // First +5m during break leaves only [5], rejecting +10m
+        #expect(h.engine.extendBreak(minutes: 5))
+        #expect(h.engine.breakExtensionOptions == [5])
+        #expect(!h.engine.extendBreak(minutes: 10))
         #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 600) < 0.001)
 
-        // Extend active break by +5m and +10m
-        #expect(h.engine.extendBreak(minutes: 5))
-        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 900) < 0.001)
-        #expect(h.engine.extendBreak(minutes: 10))
-        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 1500) < 0.001)
-
-        // Let break end, then extend +5m from the Break's Over state (.idle)
-        h.clock.advance(1500)
+        // Let the 10m break finish, sit idle 90s on Break's Over, then use final +5m
+        h.clock.advance(600)
         h.engine.tick()
         #expect(h.engine.phase == .idle)
+        #expect(h.engine.lastCompletedBreak?.totalDuration == 600)
+        #expect(h.engine.breakExtensionOptions == [5])
+        h.clock.advance(90)
+        #expect(abs(h.clock.now.timeIntervalSince(h.engine.lastCompletedBreak?.endsAt ?? h.clock.now) - 90) < 0.001)
+
         #expect(h.engine.extendBreak(minutes: 5))
-        #expect(abs((h.engine.breakRun?.remaining(at: h.clock.now) ?? 0) - 300) < 0.001)
+        #expect(h.engine.breakExtensionOptions.isEmpty)
+        #expect(!h.engine.extendBreak(minutes: 5))
+        #expect(abs((h.engine.breakRun?.totalElapsed(at: h.clock.now) ?? 0) - 600) < 0.001)
+
+        // Finish final +5m -> total break past is 15m (900s), no extensions left
+        h.clock.advance(300)
+        h.engine.tick()
+        #expect(h.engine.lastCompletedBreak?.totalDuration == 900)
+        #expect(h.engine.breakExtensionOptions.isEmpty)
+        #expect(!h.engine.extendBreak(minutes: 5))
+
+        // Starting next focus session resets allowance for the next break (one +10m uses all 10m)
+        h.engine.startFocus(subjectID: subject, minutes: 20)
+        #expect(h.engine.lastCompletedBreak == nil)
+        #expect(h.engine.breakExtensionOptions.isEmpty)
+        h.clock.advance(20 * 60)
+        h.engine.tick()
+        #expect(h.engine.breakExtensionOptions == [5, 10])
+        #expect(h.engine.extendBreak(minutes: 10))
+        #expect(h.engine.breakExtensionOptions.isEmpty)
     }
 
     @Test func trimIdleSubtractsAwayTimeAndRecordsPauseOffset() {
