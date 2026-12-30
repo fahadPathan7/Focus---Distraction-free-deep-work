@@ -101,29 +101,49 @@ struct BreakOverView: View {
                     Text("Break's over")
                         .font(.title3.weight(.semibold))
 
-                    // Past break duration + live idle timer since break ended
+                    // Past break duration + prominent live idle timer since break ended
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let endedBreak = engine.lastCompletedBreak
                         let breakDoneSeconds = endedBreak?.totalDuration ?? Double(max(5, lastBreak) * 60)
                         let idleSince = endedBreak?.endsAt ?? panelOpenedAt
                         let idleSeconds = max(0, floor(context.date.timeIntervalSince(idleSince)))
-                        let isLongIdle = idleSeconds >= 60
+                        let idleTint: Color = idleSeconds >= 180 ? .targetMissed : .warningTint
 
-                        HStack(spacing: 6) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.caption2.weight(.semibold))
-                            Text("\(Fmt.duration(breakDoneSeconds)) break past")
-                            Text("·").opacity(0.5)
-                            Text("Idle \(Fmt.timer(idleSeconds))")
-                                .fontWeight(.semibold)
+                        HStack(spacing: Spacing.s) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .font(.caption.weight(.medium))
+                                Text("\(Fmt.duration(breakDoneSeconds)) break past")
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                            }
+                            .foregroundStyle(.secondary)
+
+                            Spacer(minLength: Spacing.s)
+
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(idleTint)
+                                    .frame(width: 6, height: 6)
+                                Text("IDLE")
+                                    .font(.caption2.weight(.bold))
+                                    .tracking(0.5)
+                                    .foregroundStyle(idleTint.opacity(0.9))
+                                Text(Fmt.timer(idleSeconds))
+                                    .font(.system(.callout, design: .rounded, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(idleTint)
+                                    .contentTransition(.numericText())
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(idleTint.opacity(0.16), in: Capsule())
+                            .overlay(Capsule().strokeBorder(idleTint.opacity(0.4), lineWidth: 1))
                         }
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(isLongIdle ? Color.warningTint : Color.secondary)
                         .padding(.horizontal, Spacing.m)
-                        .padding(.vertical, 4)
-                        .background(
-                            (isLongIdle ? Color.warningTint.opacity(0.13) : Color.primary.opacity(0.055)),
-                            in: Capsule()
+                        .padding(.vertical, 7)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(idleTint.opacity(0.25), lineWidth: 1)
                         )
                     }
 
