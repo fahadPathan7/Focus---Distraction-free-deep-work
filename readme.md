@@ -1,9 +1,9 @@
 # Focus
 
-A calm, local-only study timer and progress tracker for **macOS** and **Windows**, paired with a Microsoft Edge / Chrome extension. All data stays privately on your device — no accounts, no cloud.
+A calm, local-only macOS menu bar study timer and progress tracker, paired with a Microsoft Edge / Chrome extension. All data stays privately on your Mac — no accounts, no cloud.
 
 ### Key Features
-- **Menu bar / System tray timer** — pick a topic, length, optional intention, and break in one click.
+- **Menu bar timer** — pick a topic, length, optional intention, and break in one click.
 - **Gentle distraction warnings** — soft reminders (never hard blocks) when opening distracting apps or websites during a session, with **Go Back**, **I Need This**, and **Continue Anyway**.
 - **YouTube Study Mode** — hides the home feed, Shorts, recommendations, autoplay, and comments while you focus, while keeping direct videos and search working normally.
 - **Session ratings & extensions** — rate your focus (1–5) after each session, or extend by `+5`, `+10`, or `+15` minutes right after finishing.
@@ -15,7 +15,7 @@ A calm, local-only study timer and progress tracker for **macOS** and **Windows*
 ## Walkthrough
 
 ### 1. Start a Session, Daily Goals & Active Timer
-Open Focus from the menu bar (macOS) or system tray (Windows) — or press your global shortcut (`⌥⌘F` on Mac, `Alt+Shift+F` on Windows). Pick a topic, focus length, break, optional intention, and press **Return** to start. Track today's target ring and tick off your **Daily Goals** right inside the popover. During a session, switch topics on the fly, pause (`Space`), or stop early (with a 5-second **Undo** toast).
+Open Focus from the menu bar — or press your global shortcut (`⌥⌘F`). Pick a topic, focus length, break, optional intention, and press **Return** to start. Track today's target ring and tick off your **Daily Goals** right inside the popover. During a session, switch topics on the fly, pause (`Space`), or stop early (with a 5-second **Undo** toast).
 
 <table>
   <tr>
@@ -76,30 +76,23 @@ Customize per-weekday targets, focus and break length buttons, topics with weekl
 
 ## Install & Setup
 
-Download the setup file for your platform from the [`Installers/`](Installers/) folder. Both installers already bundle the Edge / Chrome extension inside them.
+Download [`Installers/Focus-macOS-1.0.0.dmg`](Installers/Focus-macOS-1.0.0.dmg) (the Edge / Chrome extension is bundled inside).
 
-### macOS
-1. Download and open [`Installers/Focus-macOS-1.0.0.dmg`](Installers/Focus-macOS-1.0.0.dmg).
+### macOS App
+1. Open **`Focus-macOS-1.0.0.dmg`**.
 2. Drag **Focus.app** into your **Applications** folder.
 3. Open **Focus** from Applications — its ring icon will appear in your **menu bar**.
 
-### Windows
-1. Download and double-click [`Installers/Focus-Windows-Setup-1.0.0.exe`](Installers/Focus-Windows-Setup-1.0.0.exe) and complete the setup wizard.
-   *(If Windows SmartScreen appears, click **More info → Run anyway**.)*
-2. Launch **Focus** from the Start Menu — its ring icon will appear in your **system tray** (bottom-right taskbar).
-3. *(Optional)* Open **Settings → General** and enable **Launch at Windows startup**.
-
-### Edge / Chrome Extension (Both macOS & Windows)
-1. Open **Focus → Settings → Distractions** and click **Show Extension Folder**.
+### Edge / Chrome Extension
+1. Click the menu bar icon → **Settings** (`⌘,`) → **Distractions** → **Show Extension Folder**.
 2. In Microsoft Edge (or Google Chrome), go to `edge://extensions` (or `chrome://extensions`).
-3. Turn on **Developer mode**, click **Load unpacked**, and select the folder that opened.
+3. Turn on **Developer mode**, click **Load unpacked**, press `⇧⌘G`, paste the copied path, and click **Select**.
 4. Return to **Settings → Distractions** — it should now show **Connected**.
 
 ---
 
 ## Run from Source
 
-### macOS
 Requires macOS 26+, Xcode 26+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
@@ -108,18 +101,3 @@ Requires macOS 26+, Xcode 26+, and [XcodeGen](https://github.com/yonaskolb/Xcode
 This builds a Release version, installs it to `/Applications/Focus.app`, and launches it.
 
 To run from Xcode instead, open `FocusMac/Focus.xcodeproj` and press `⌘R`.
-
-### Windows
-Requires [Node.js](https://nodejs.org/) (v18+).
-
-```powershell
-cd FocusWindows
-npm install
-npm start
-```
-
-To rebuild the Windows installer `.exe` into `FocusWindows/release/`:
-```powershell
-cd FocusWindows
-npm run package:win
-```

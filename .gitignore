@@ -32,8 +32,6 @@ Edge Extension/
 
 # ─── Build output ──────────────────────────────────────────────────────────
 FocusMac/build/
-FocusWindows/dist/
-FocusWindows/release/
 build/
 DerivedData/
 *.xcarchive
