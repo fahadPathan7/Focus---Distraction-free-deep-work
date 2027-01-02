@@ -189,7 +189,7 @@ private struct GoalFocusPresetEditor: View {
                 Stepper("\(breakMinutes) min", value: $breakMinutes, in: 0...30, step: 5)
                     .fixedSize()
             }
-            TextField("Intention (optional)", text: $intention)
+            TextField("Note (optional)", text: $intention)
                 .onChange(of: intention) { _, value in
                     if value.count > SessionEngine.intentionLimit {
                         intention = String(value.prefix(SessionEngine.intentionLimit))

@@ -37,7 +37,7 @@ struct IdleView: View {
                     }
                     .buttonStyle(.plain)
                     .handCursor()
-                    .help("Click to use as today's intention: \(lastNote)")
+                    .help("Click to use as today's note: \(lastNote)")
                 }
             }
 
