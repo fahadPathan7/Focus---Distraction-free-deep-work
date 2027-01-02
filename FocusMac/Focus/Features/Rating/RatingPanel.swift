@@ -8,11 +8,9 @@ final class RatingPanelController {
     func visibleWindow(on screen: NSScreen) -> NSWindow? { panels.window(on: screen) }
 
     func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?,
-              defaultBreakMinutes: Int = Preferences.standardBreakMinutes,
               onRate: @escaping (Int?, String?) -> Void) {
         panels.show {
             RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes,
-                       defaultBreakMinutes: defaultBreakMinutes,
                        engine: engine, onExtend: { [weak self] minutes in
                 guard let self, self.panels.isVisible else { return }
                 if engine.extend(sessionID: pending.sessionID, minutes: minutes) { self.close() }
@@ -34,8 +32,6 @@ struct RatingView: View {
     var subjectName: String
     /// Set when a break started as this session ended.
     var breakMinutes: Int? = nil
-    /// Preferred break length offered alongside 5 min when stopped early without an automatic break.
-    var defaultBreakMinutes: Int = Preferences.standardBreakMinutes
     var engine: SessionEngine
     var onExtend: (Int) -> Void = { _ in }
     var onRate: (Int?, String?) -> Void
@@ -62,10 +58,7 @@ struct RatingView: View {
         engine.breakRun.map { Int(($0.duration / 60).rounded()) } ?? breakMinutes
     }
 
-    private var optionalBreakOptions: [Int] {
-        let secondary = (defaultBreakMinutes > 0 && defaultBreakMinutes != 5) ? defaultBreakMinutes : 10
-        return Array(Set([5, secondary])).sorted()
-    }
+    private static let optionalBreakOptions = [5, 10]
 
     var body: some View {
         VStack(spacing: Spacing.l) {
@@ -272,7 +265,7 @@ struct RatingView: View {
                     }
                 }
             }
-        } else if activeBreakMinutes == nil {
+        } else if !pending.completed && activeBreakMinutes == nil {
             VStack(spacing: Spacing.m) {
                 Divider()
                 HStack(spacing: Spacing.s) {
@@ -280,7 +273,7 @@ struct RatingView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 6) {
-                        ForEach(optionalBreakOptions, id: \.self) { mins in
+                        ForEach(Self.optionalBreakOptions, id: \.self) { mins in
                             startBreakButton(mins)
                         }
                     }

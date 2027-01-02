@@ -417,8 +417,7 @@ final class AppEnvironment {
         let topics = store.snapshots.first(where: { $0.id == pending.sessionID })?.topics
         let name = topics.map(store.topicNames) ?? store.subjectName(pending.subjectID)
         ratingPanel.show(engine: engine, pending: pending, subjectName: name,
-                         breakMinutes: breakMinutes,
-                         defaultBreakMinutes: prefs.lastBreakMinutes) { [weak self] rating, note in
+                         breakMinutes: breakMinutes) { [weak self] rating, note in
             engine.rate(rating, note: note)
             if engine.breakRun != nil {
                 self?.breakCountdownPanel.show(engine: engine)
