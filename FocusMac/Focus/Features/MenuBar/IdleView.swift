@@ -160,7 +160,7 @@ struct IntentionField: View {
         @Bindable var engine = engine
         HStack(spacing: Spacing.s) {
             if editing {
-                TextField("Session intention (optional)", text: $engine.nextIntention)
+                TextField("Session note (optional)", text: $engine.nextIntention)
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
                     .onAppear { focused = true }
@@ -173,7 +173,7 @@ struct IntentionField: View {
             } else {
                 let empty = engine.nextIntention.isEmpty
                 Button { editing = true } label: {
-                    Label(empty ? "Add intention" : engine.nextIntention,
+                    Label(empty ? "Add note" : engine.nextIntention,
                           systemImage: empty ? "plus.circle" : "pencil")
                         .font(.callout)
                         .foregroundStyle(empty ? Color.secondary : Color.primary)
@@ -183,7 +183,7 @@ struct IntentionField: View {
                 }
                 .buttonStyle(.plain)
                 .handCursor()
-                .help(empty ? "Optional session intention" : "Edit session intention")
+                .help(empty ? "Optional session note" : "Edit session note")
             }
         }
         .onChange(of: focused) { _, active in
