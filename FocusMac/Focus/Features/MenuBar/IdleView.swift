@@ -157,6 +157,7 @@ struct IdleView: View {
 struct IntentionField: View {
     @Environment(SessionEngine.self) private var engine
     @State private var editing = false
+    @State private var isHovered = false
     @FocusState private var focused: Bool
     var onStart: () -> Void
 
@@ -177,16 +178,40 @@ struct IntentionField: View {
             } else {
                 let empty = engine.nextIntention.isEmpty
                 Button { editing = true } label: {
-                    Label(empty ? "Add note" : engine.nextIntention,
-                          systemImage: empty ? "plus.circle" : "pencil")
-                        .font(.callout)
-                        .foregroundStyle(empty ? Color.secondary : Color.primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 6) {
+                        Image(systemName: empty ? "plus.circle" : "pencil")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(empty ? Color.focusTint.opacity(0.85) : Color.focusTint)
+                        Text(empty ? "Add note" : engine.nextIntention)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        empty
+                            ? Color.primary.opacity(isHovered ? 0.095 : 0.055)
+                            : Color.focusTint.opacity(isHovered ? 0.18 : 0.12),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                empty
+                                    ? Color.primary.opacity(isHovered ? 0.18 : 0.1)
+                                    : Color.focusTint.opacity(isHovered ? 0.5 : 0.35),
+                                lineWidth: 1
+                            )
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .handCursor()
+                .onHover { isHovered = $0 }
                 .help(empty ? "Optional session note" : "Edit session note")
             }
         }

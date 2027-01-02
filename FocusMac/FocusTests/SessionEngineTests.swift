@@ -610,6 +610,17 @@ struct SessionEngineTests {
         let academicAllowed = prefs.allowedTargets(for: academic)
         #expect(!h.engine.isTargetAllowed("linkedin.com", topicAllowed: academicAllowed))
     }
+
+    @Test func goalPresetAllowedTargetsUnlockDuringGoalSession() {
+        let h = EngineHarness()
+        h.engine.distractionStrictness = { .strict }
+        let preset = GoalFocusPreset(subjectID: subject, minutes: 15, breakMinutes: 5,
+                                     intention: "Job Search", allowedTargets: ["linkedin.com"])
+        h.engine.startFocus(subjectID: subject, minutes: 15, goalID: UUID(), preset: preset)
+
+        #expect(h.engine.isTargetAllowed("linkedin.com"))
+        #expect(!h.engine.isTargetAllowed("instagram.com"))
+    }
 }
 
 import SwiftUI

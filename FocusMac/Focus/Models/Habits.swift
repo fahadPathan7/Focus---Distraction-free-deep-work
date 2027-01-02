@@ -5,6 +5,8 @@ nonisolated struct GoalFocusPreset: Codable, Hashable, Sendable {
     var minutes: Int
     var breakMinutes: Int
     var intention: String
+    /// Optional distracting app bundleIDs / normalized domains allowed when starting this goal preset.
+    var allowedTargets: [String]? = nil
 }
 
 /// One of the things to do on certain days of the week, or on one day only. Shown as "Daily goals"; unrelated to the

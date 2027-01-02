@@ -107,9 +107,15 @@ final class SessionEngine {
                            intention: intention.isEmpty ? nil : intention, gaps: [])
         run.originalBreak = preset?.breakMinutes
         run.linkedGoalID = goalID
-        if !nextAllowedTargets.isEmpty {
-            run.preAllowedTargets = Array(nextAllowedTargets).sorted()
+        let preAllowed: Set<String>
+        if let preset {
+            preAllowed = Set(preset.allowedTargets ?? [])
+        } else {
+            preAllowed = nextAllowedTargets
             nextAllowedTargets.removeAll()
+        }
+        if !preAllowed.isEmpty {
+            run.preAllowedTargets = Array(preAllowed).sorted()
         }
         notifier.cancelAll()
         phase = .focusing(run)

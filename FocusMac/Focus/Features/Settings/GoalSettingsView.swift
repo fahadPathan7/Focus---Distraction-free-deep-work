@@ -155,6 +155,7 @@ private struct GoalFocusPresetEditor: View {
     @State private var minutes: Int
     @State private var breakMinutes: Int
     @State private var intention: String
+    @State private var allowedTargets: Set<String>
 
     init(habit: Habit) {
         self.habit = habit
@@ -162,6 +163,18 @@ private struct GoalFocusPresetEditor: View {
         _minutes = State(initialValue: habit.focusPreset?.minutes ?? 45)
         _breakMinutes = State(initialValue: habit.focusPreset?.breakMinutes ?? 10)
         _intention = State(initialValue: habit.focusPreset?.intention ?? "")
+        _allowedTargets = State(initialValue: Set(habit.focusPreset?.allowedTargets ?? []))
+    }
+
+    private var allowedSummary: [String] {
+        var names: [String] = []
+        for app in prefs.distractingApps where allowedTargets.contains(app.bundleID) {
+            names.append(app.name)
+        }
+        for site in prefs.distractingSites where allowedTargets.contains(site) {
+            names.append(site)
+        }
+        return names
     }
 
     var body: some View {
@@ -195,6 +208,89 @@ private struct GoalFocusPresetEditor: View {
                         intention = String(value.prefix(SessionEngine.intentionLimit))
                     }
                 }
+
+            if !prefs.distractingApps.isEmpty || !prefs.distractingSites.isEmpty {
+                let labels = allowedSummary
+                let hasAllowed = !labels.isEmpty
+                HStack(spacing: Spacing.xs) {
+                    Menu {
+                        if !prefs.distractingApps.isEmpty {
+                            Section("Apps") {
+                                ForEach(prefs.distractingApps) { app in
+                                    let on = allowedTargets.contains(app.bundleID)
+                                    Button {
+                                        if on { allowedTargets.remove(app.bundleID) } else { allowedTargets.insert(app.bundleID) }
+                                    } label: {
+                                        Label(app.name, systemImage: on ? "checkmark.circle.fill" : "circle")
+                                    }
+                                }
+                            }
+                        }
+                        if !prefs.distractingSites.isEmpty {
+                            Section("Websites") {
+                                ForEach(prefs.distractingSites, id: \.self) { site in
+                                    let on = allowedTargets.contains(site)
+                                    Button {
+                                        if on { allowedTargets.remove(site) } else { allowedTargets.insert(site) }
+                                    } label: {
+                                        Label(site, systemImage: on ? "checkmark.circle.fill" : "circle")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: hasAllowed ? "checkmark.shield.fill" : "checkmark.shield")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.focusTint.opacity(hasAllowed ? 1 : 0.85))
+                            Text(hasAllowed
+                                 ? "Allowed: \(labels.joined(separator: ", "))"
+                                 : "Allow app or site for this goal")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            hasAllowed ? Color.focusTint.opacity(0.12) : Color.primary.opacity(0.055),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(
+                                    hasAllowed ? Color.focusTint.opacity(0.35) : Color.primary.opacity(0.1),
+                                    lineWidth: 1
+                                )
+                        )
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .handCursor()
+                    .help("Allow specific distracting apps or websites whenever you start this goal")
+
+                    if hasAllowed {
+                        Button {
+                            allowedTargets.removeAll()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .handCursor()
+                        .help("Clear allowed items")
+                    }
+                }
+            }
+
             HStack {
                 if habit.focusPreset != nil {
                     Button("Remove preset") {
@@ -209,7 +305,9 @@ private struct GoalFocusPresetEditor: View {
                         GoalFocusPreset(subjectID: subjectID, minutes: Preferences.clampSession(minutes),
                                         breakMinutes: breakMinutes,
                                         intention: String(intention.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            .prefix(SessionEngine.intentionLimit))), for: habit.id)
+                                            .prefix(SessionEngine.intentionLimit)),
+                                        allowedTargets: allowedTargets.isEmpty ? nil : Array(allowedTargets).sorted()),
+                        for: habit.id)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
