@@ -32,6 +32,65 @@ nonisolated struct DistractingApp: Codable, Hashable, Identifiable, Sendable {
     var id: String { bundleID }
 }
 
+nonisolated enum DistractionStrictness: String, CaseIterable, Codable, Sendable, Identifiable {
+    case gentle
+    case friction
+    case strict
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .gentle: "Gentle"
+        case .friction: "Friction"
+        case .strict: "Strict Lock"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .gentle:
+            "One calm reminder per session. Continue or I Need This unlocks it for the rest of the session."
+        case .friction:
+            "Full-screen blur, 10-second wait before Continue (2-min pass), and a short reason required for I Need This."
+        case .strict:
+            "Full-screen blur with no Continue button. Only topic exceptions, pre-start exceptions, or 1 emergency study pass (15s wait + reason)."
+        }
+    }
+
+    var waitSeconds: Int {
+        switch self {
+        case .gentle: 0
+        case .friction: 10
+        case .strict: 15
+        }
+    }
+
+    var allowsContinue: Bool { self != .strict }
+    var usesFullScreenOverlay: Bool { self != .gentle }
+
+    /// Timed pass duration in seconds when clicking Continue (`nil` = rest of session).
+    var continuePassSeconds: TimeInterval? {
+        switch self {
+        case .gentle: nil
+        case .friction: 2 * 60
+        case .strict: nil
+        }
+    }
+
+    var continuePassMinutes: Int? {
+        continuePassSeconds.map { Int($0 / 60) }
+    }
+
+    /// Maximum emergency "I Need This" passes per session (`nil` = unlimited).
+    var maxPurposePasses: Int? {
+        switch self {
+        case .gentle, .friction: nil
+        case .strict: 1
+        }
+    }
+}
+
 /// A global shortcut in Carbon terms (key code + Carbon modifier flags).
 nonisolated struct HotKeyCombo: Codable, Equatable, Sendable {
     var keyCode: UInt32
@@ -86,6 +145,16 @@ final class Preferences {
     var goalsCelebratedDay: Date? { didSet { defaults.set(goalsCelebratedDay, forKey: Keys.goalsCelebrated) } }
     var distractingApps: [DistractingApp] { didSet { store(distractingApps, Keys.apps) } }
     var distractingSites: [String] { didSet { defaults.set(distractingSites, forKey: Keys.sites) } }
+    var distractionStrictness: DistractionStrictness {
+        didSet { defaults.set(distractionStrictness.rawValue, forKey: Keys.distractionStrictness) }
+    }
+    var lockDistractionsDuringSession: Bool {
+        didSet { defaults.set(lockDistractionsDuringSession, forKey: Keys.lockDistractionsDuringSession) }
+    }
+    /// Per-topic allowed exceptions: maps a topic UUID string to allowed app bundleIDs / normalized domains.
+    var topicAllowedTargets: [String: [String]] {
+        didSet { store(topicAllowedTargets, Keys.topicAllowedTargets) }
+    }
     /// Shared secret with the browser extension. The app writes it into the installed copy, and only
     /// a request that carries it reaches the bridge.
     let bridgeToken: String
@@ -230,6 +299,10 @@ final class Preferences {
         goalsCelebratedDay = defaults.object(forKey: Keys.goalsCelebrated) as? Date
         distractingApps = Self.load([DistractingApp].self, Keys.apps, defaults) ?? Self.defaultApps
         distractingSites = defaults.stringArray(forKey: Keys.sites) ?? Self.defaultSites
+        distractionStrictness = defaults.string(forKey: Keys.distractionStrictness)
+            .flatMap(DistractionStrictness.init(rawValue:)) ?? .gentle
+        lockDistractionsDuringSession = defaults.object(forKey: Keys.lockDistractionsDuringSession) as? Bool ?? true
+        topicAllowedTargets = Self.load([String: [String]].self, Keys.topicAllowedTargets, defaults) ?? [:]
         bridgeToken = defaults.string(forKey: Keys.bridgeToken) ?? UUID().uuidString + UUID().uuidString
         defaults.set(bridgeToken, forKey: Keys.bridgeToken)
     }
@@ -247,6 +320,44 @@ final class Preferences {
 
     func isDistracting(bundleID: String) -> Bool {
         distractingApps.contains { $0.bundleID == bundleID }
+    }
+
+    /// Targets (bundle IDs and domains) explicitly allowed during sessions for `subjectID`.
+    func allowedTargets(for subjectID: UUID) -> Set<String> {
+        Set(topicAllowedTargets[subjectID.uuidString] ?? [])
+    }
+
+    func isTargetAllowed(_ target: String, for subjectID: UUID) -> Bool {
+        allowedTargets(for: subjectID).contains(target)
+    }
+
+    func setTargetAllowed(_ target: String, allowed: Bool, for subjectID: UUID) {
+        let key = subjectID.uuidString
+        var list = topicAllowedTargets[key] ?? []
+        if allowed {
+            if !list.contains(target) { list.append(target) }
+            topicAllowedTargets[key] = list
+        } else {
+            list.removeAll { $0 == target }
+            if list.isEmpty {
+                topicAllowedTargets.removeValue(forKey: key)
+            } else {
+                topicAllowedTargets[key] = list
+            }
+        }
+    }
+
+    func toggleTargetAllowed(_ target: String, for subjectID: UUID) {
+        setTargetAllowed(target, allowed: !isTargetAllowed(target, for: subjectID), for: subjectID)
+    }
+
+    /// Topic IDs that allow `target` (app bundleID or normalized website domain).
+    func allowedTopicIDs(for target: String) -> Set<UUID> {
+        var result: Set<UUID> = []
+        for (key, list) in topicAllowedTargets where list.contains(target) {
+            if let id = UUID(uuidString: key) { result.insert(id) }
+        }
+        return result
     }
 
     private func store<T: Encodable>(_ value: T, _ key: String) {
@@ -283,6 +394,9 @@ final class Preferences {
         static let goalsCelebrated = "pref.goalsCelebratedDay"
         static let apps = "pref.distractingApps"
         static let sites = "pref.distractingSites"
+        static let distractionStrictness = "pref.distractionStrictness"
+        static let lockDistractionsDuringSession = "pref.lockDistractionsDuringSession"
+        static let topicAllowedTargets = "pref.topicAllowedTargets"
         static let bridgeToken = "pref.bridgeToken"
     }
 }

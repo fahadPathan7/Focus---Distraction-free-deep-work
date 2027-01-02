@@ -103,6 +103,7 @@ final class AppEnvironment {
         let prefs = prefs
         let store = store
         engine.breakMinutes = { prefs.lastBreakMinutes }
+        engine.distractionStrictness = { prefs.distractionStrictness }
         chimes.isEnabled = { prefs.soundsOn }
         notifier.subjectName = { store.subjectName($0) }
         notifier.hasBreak = { prefs.lastBreakMinutes != Preferences.noBreak }
@@ -499,13 +500,21 @@ final class AppEnvironment {
         server.statusProvider = {
             let now = Date()
             let run = engine.focusRun
+            let strictness = prefs.distractionStrictness
+            let topicAllowed = run.map { prefs.allowedTargets(for: $0.currentSubjectID) } ?? []
             return BridgeStatus(
                 inSession: run != nil,
                 active: engine.isActivelyFocusing,
                 remainingSeconds: run.map { Int($0.remaining(at: now).rounded(.up)) },
                 subject: run.map { store.subjectName($0.currentSubjectID) },
                 distractingSites: prefs.distractingSites,
-                continuedTargets: run.map { Array($0.continuedTargets).sorted() } ?? []
+                continuedTargets: run.map {
+                    Array($0.activeAllowedTargets(at: now, strictness: strictness, topicAllowed: topicAllowed)).sorted()
+                } ?? [],
+                strictness: strictness,
+                waitSeconds: strictness.waitSeconds,
+                canUsePurposePass: engine.canUsePurposePass,
+                continuePassMinutes: strictness.continuePassMinutes
             )
         }
         server.slipHandler = { slip in

@@ -81,6 +81,10 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     var extendedMinutes: Int?
     var originalBreak: Int?
     var gaps: [FocusGap]?
+    /// One-off targets (app bundleIDs / normalized domains) allowed before starting this session.
+    var preAllowedTargets: [String]?
+    /// Timed passes granted by "Continue" in Friction mode (`target -> expiresAt`).
+    var temporaryPasses: [String: Date]?
     var topics: TopicTimeline { TopicTimeline(initialSubjectID: subjectID, changes: topicChanges ?? []) }
     var currentSubjectID: UUID { topics.latestSubjectID ?? subjectID }
     /// Pauses shorter than this don't break concentration (misclicks, a sip of water).
@@ -111,9 +115,48 @@ nonisolated struct FocusRun: Codable, Equatable, Sendable {
     /// When the session will end if it keeps running; `nil` while paused.
     var endsAt: Date? { runningSince?.addingTimeInterval(plannedSeconds - accumulated) }
 
-    /// Targets that shouldn't be warned about again this session.
+    /// Targets that shouldn't be warned about again this session (legacy gentle view).
     var continuedTargets: Set<String> {
         Set(slips.filter { $0.continued || $0.needed == true }.map(\.target))
+            .union(preAllowedTargets ?? [])
+    }
+
+    /// Number of emergency/study "I Need This" passes used in this session.
+    var purposePassCount: Int {
+        slips.filter { $0.needed == true }.count
+    }
+
+    /// Whether another "I Need This" pass can be granted under `strictness`.
+    func canUsePurposePass(strictness: DistractionStrictness) -> Bool {
+        guard let limit = strictness.maxPurposePasses else { return true }
+        return purposePassCount < limit
+    }
+
+    /// All targets currently allowed (won't trigger a warning) at `now`.
+    func activeAllowedTargets(at now: Date, strictness: DistractionStrictness,
+                              topicAllowed: Set<String> = []) -> Set<String> {
+        var allowed = topicAllowed.union(preAllowedTargets ?? [])
+        for slip in slips where slip.needed == true {
+            allowed.insert(slip.target)
+        }
+        switch strictness {
+        case .gentle:
+            for slip in slips where slip.continued {
+                allowed.insert(slip.target)
+            }
+        case .friction:
+            for (target, expiresAt) in temporaryPasses ?? [:] where expiresAt > now {
+                allowed.insert(target)
+            }
+        case .strict:
+            break
+        }
+        return allowed
+    }
+
+    /// Earliest future timed-pass expiry, if any.
+    func nextPassExpiry(after now: Date) -> Date? {
+        (temporaryPasses?.values.filter { $0 > now })?.min()
     }
 
     func finished(endedAt: Date, focused: Double, completed: Bool) -> FinishedSession {

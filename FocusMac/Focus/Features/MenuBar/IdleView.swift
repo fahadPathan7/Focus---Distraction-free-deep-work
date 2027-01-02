@@ -39,6 +39,10 @@ struct IdleView: View {
                     .handCursor()
                     .help("Click to use as today's note: \(lastNote)")
                 }
+
+                if !prefs.distractingApps.isEmpty || !prefs.distractingSites.isEmpty {
+                    SessionExceptionsRow(subjectID: resolvedSubject)
+                }
             }
 
             section("Length") {
@@ -192,6 +196,156 @@ struct IntentionField: View {
         .onReceive(NotificationCenter.default.publisher(for: .popoverDidClose)) { _ in
             editing = false
         }
+    }
+}
+
+/// Pre-start one-off exception picker: allows specific distracting apps or sites for just the next session.
+private struct SessionExceptionsRow: View {
+    @Environment(SessionEngine.self) private var engine
+    @Environment(Preferences.self) private var prefs
+    var subjectID: UUID?
+    @State private var showingPicker = false
+
+    private var topicAllowed: Set<String> {
+        subjectID.map { prefs.allowedTargets(for: $0) } ?? []
+    }
+
+    private var summaryLabels: [String] {
+        var names: [String] = []
+        for app in prefs.distractingApps where engine.nextAllowedTargets.contains(app.bundleID) {
+            names.append(app.name)
+        }
+        for site in prefs.distractingSites where engine.nextAllowedTargets.contains(site) {
+            names.append(site)
+        }
+        return names
+    }
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            Button {
+                showingPicker.toggle()
+            } label: {
+                let labels = summaryLabels
+                HStack(spacing: 5) {
+                    Image(systemName: labels.isEmpty ? "checkmark.shield" : "checkmark.shield.fill")
+                        .font(.caption2)
+                        .foregroundStyle(labels.isEmpty ? Color.secondary : Color.focusTint)
+                    Text(labels.isEmpty
+                         ? "Allow app or site for this session"
+                         : "Allowed this session: \(labels.joined(separator: ", "))")
+                        .font(.caption)
+                        .foregroundStyle(labels.isEmpty ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .handCursor()
+            .help("Temporarily allow distracting apps or websites for this session only")
+            .popover(isPresented: $showingPicker, arrowEdge: .trailing) {
+                SessionExceptionsPopover(topicAllowed: topicAllowed)
+            }
+
+            if !engine.nextAllowedTargets.isEmpty {
+                Button {
+                    engine.nextAllowedTargets.removeAll()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .handCursor()
+                .help("Clear session exceptions")
+            }
+        }
+    }
+}
+
+private struct SessionExceptionsPopover: View {
+    @Environment(SessionEngine.self) private var engine
+    @Environment(Preferences.self) private var prefs
+    var topicAllowed: Set<String>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Allow for this session")
+                    .font(.headline)
+                Text("Locked in once you click Start Focus.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    if !prefs.distractingApps.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("APPS")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(prefs.distractingApps) { app in
+                                exceptionToggle(target: app.bundleID, label: app.name, icon: "app")
+                            }
+                        }
+                    }
+                    if !prefs.distractingSites.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("WEBSITES")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(prefs.distractingSites, id: \.self) { site in
+                                exceptionToggle(target: site, label: site, icon: "globe")
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+        }
+        .padding(Spacing.l)
+        .frame(width: 260)
+    }
+
+    private func exceptionToggle(target: String, label: String, icon: String) -> some View {
+        let byTopic = topicAllowed.contains(target)
+        let selected = engine.nextAllowedTargets.contains(target)
+        return Button {
+            guard !byTopic else { return }
+            if selected {
+                engine.nextAllowedTargets.remove(target)
+            } else {
+                engine.nextAllowedTargets.insert(target)
+            }
+        } label: {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: (byTopic || selected) ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(byTopic ? Color.secondary : (selected ? Color.focusTint : Color.secondary))
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(label)
+                    .font(.callout)
+                    .foregroundStyle(byTopic ? .secondary : .primary)
+                    .lineLimit(1)
+                Spacer()
+                if byTopic {
+                    Text("Topic")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .handCursor()
+        .disabled(byTopic)
     }
 }
 

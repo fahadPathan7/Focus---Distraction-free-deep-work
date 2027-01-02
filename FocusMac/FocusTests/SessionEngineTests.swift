@@ -546,6 +546,70 @@ struct SessionEngineTests {
         #expect(abs((h.engine.breakRun?.duration ?? 0) - 300) < 0.001)
         #expect(!h.engine.startBreak(minutes: 10)) // already on break
     }
+
+    @Test func frictionModeTimedPassExpiresAfterTwoMinutes() {
+        let h = EngineHarness()
+        h.engine.distractionStrictness = { .friction }
+        h.engine.startFocus(subjectID: subject, minutes: 30)
+
+        h.engine.recordSlip(kind: .website, target: "reddit.com", continued: true)
+        #expect(h.engine.isTargetAllowed("reddit.com"))
+
+        h.clock.advance(119)
+        #expect(h.engine.isTargetAllowed("reddit.com"))
+
+        h.clock.advance(2) // past 2 minutes
+        #expect(!h.engine.isTargetAllowed("reddit.com"))
+    }
+
+    @Test func strictLockBlocksContinueAndCapsEmergencyPassAtOne() {
+        let h = EngineHarness()
+        h.engine.distractionStrictness = { .strict }
+        h.engine.startFocus(subjectID: subject, minutes: 30)
+
+        // Continue does not unlock in Strict Lock
+        h.engine.recordSlip(kind: .website, target: "instagram.com", continued: true)
+        #expect(!h.engine.isTargetAllowed("instagram.com"))
+
+        // First emergency study pass succeeds
+        #expect(h.engine.canUsePurposePass)
+        #expect(h.engine.allowTarget("net.whatsapp.WhatsApp", kind: .app))
+        #expect(h.engine.isTargetAllowed("net.whatsapp.WhatsApp"))
+
+        // Second emergency pass is rejected in the same session
+        #expect(!h.engine.canUsePurposePass)
+        #expect(!h.engine.allowTarget("linkedin.com", kind: .website))
+        #expect(!h.engine.isTargetAllowed("linkedin.com"))
+    }
+
+    @Test func topicAndPreStartExceptionsAllowTargetsInStrictLock() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = Preferences(defaults: defaults)
+        let career = UUID()
+        let academic = UUID()
+
+        prefs.toggleTargetAllowed("linkedin.com", for: career)
+        #expect(prefs.isTargetAllowed("linkedin.com", for: career))
+        #expect(!prefs.isTargetAllowed("linkedin.com", for: academic))
+
+        let h = EngineHarness()
+        h.engine.distractionStrictness = { .strict }
+        h.engine.nextAllowedTargets = ["net.whatsapp.WhatsApp"]
+        h.engine.startFocus(subjectID: career, minutes: 30)
+
+        // Pre-start exceptions are consumed into the run
+        #expect(h.engine.nextAllowedTargets.isEmpty)
+        let careerAllowed = prefs.allowedTargets(for: career)
+        #expect(h.engine.isTargetAllowed("linkedin.com", topicAllowed: careerAllowed))
+        #expect(h.engine.isTargetAllowed("net.whatsapp.WhatsApp", topicAllowed: careerAllowed))
+        #expect(!h.engine.isTargetAllowed("instagram.com", topicAllowed: careerAllowed))
+
+        // Switching to a topic without linkedin.com re-locks linkedin.com
+        let academicAllowed = prefs.allowedTargets(for: academic)
+        #expect(!h.engine.isTargetAllowed("linkedin.com", topicAllowed: academicAllowed))
+    }
 }
 
 import SwiftUI

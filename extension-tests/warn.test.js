@@ -25,7 +25,7 @@ async function openTab(host, statusAtLoad) {
       sendMessage: (message, reply) => { tab.requests++; reply(tab.status); },
     } },
     FocusOverlay: {
-      show: () => { tab.shown++; tab.overlay = true; },
+      show: (opts) => { tab.shown++; tab.overlay = true; tab.lastOptions = opts; },
       hide: () => { tab.overlay = false; },
       get isVisible() { return tab.overlay; },
     },
@@ -101,4 +101,32 @@ test("waits while the tab is in the background, checks when it's back", async ()
   assert.equal(current.tab.shown, 0);
   await current.comeBack();
   assert.equal(current.tab.shown, 1);
+});
+
+test("forwards strictness metadata and re-warns when a timed pass expires", async () => {
+  const frictionStatus = {
+    ...SESSION,
+    strictness: "friction",
+    waitSeconds: 10,
+    canUsePurposePass: true,
+    continuePassMinutes: 2,
+  };
+  const current = await openTab("facebook.com", frictionStatus);
+  assert.equal(current.tab.shown, 1);
+  assert.equal(current.tab.lastOptions.strictness, "friction");
+  assert.equal(current.tab.lastOptions.waitSeconds, 10);
+  assert.equal(current.tab.lastOptions.continuePassMinutes, 2);
+
+  // User clicks Continue -> overlay hides and site is temporarily in continuedTargets
+  current.tab.lastOptions.onContinue();
+  current.tab.overlay = false;
+  current.answer({ ...frictionStatus, continuedTargets: ["facebook.com"] });
+  await current.tick();
+  assert.equal(current.tab.overlay, false);
+
+  // 2-min pass expires -> continuedTargets no longer includes facebook.com -> overlay re-appears
+  current.answer(frictionStatus);
+  await current.tick();
+  assert.equal(current.tab.overlay, true);
+  assert.equal(current.tab.shown, 2);
 });

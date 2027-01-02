@@ -462,20 +462,55 @@ private struct SubjectRow: View {
 
 struct DistractionsSettingsView: View {
     @Environment(Preferences.self) private var prefs
+    @Environment(HistoryStore.self) private var store
+    @Environment(SessionEngine.self) private var engine
     @Environment(LocalServer.self) private var server
     @Environment(AppRouter.self) private var router
     @State private var newSite = ""
     @State private var siteError: String?
 
+    private var isLocked: Bool {
+        engine.focusRun != nil && prefs.lockDistractionsDuringSession && prefs.distractionStrictness != .gentle
+    }
+
     var body: some View {
+        @Bindable var prefs = prefs
         Form {
+            Section {
+                Picker("Protection", selection: $prefs.distractionStrictness) {
+                    ForEach(DistractionStrictness.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(isLocked)
+
+                Text(prefs.distractionStrictness.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Lock distraction settings during focus sessions", isOn: $prefs.lockDistractionsDuringSession)
+                    .disabled(isLocked)
+
+                if isLocked {
+                    Label("Locked while focusing — unlocks when your session ends.", systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color.focusTint)
+                }
+            } header: {
+                Text("Strictness")
+            }
+
             Section {
                 ForEach(prefs.distractingApps) { app in
                     HStack(spacing: Spacing.s) {
                         AppIcon(bundleID: app.bundleID)
                         Text(app.name)
                         Spacer()
+                        TopicExceptionsMenu(target: app.bundleID, disabled: isLocked)
                         removeButton { prefs.distractingApps.removeAll { $0.bundleID == app.bundleID } }
+                            .disabled(isLocked)
+                            .opacity(isLocked ? 0.35 : 1)
                     }
                 }
                 Menu("Add App…") {
@@ -490,17 +525,20 @@ struct DistractionsSettingsView: View {
             } header: {
                 Text("Apps")
             } footer: {
-                Text("During a focus session, opening one of these shows a gentle reminder.")
+                Text("Use \"Allow for…\" on any app or site to permit it automatically during specific topics (for example, WhatsApp for Projects or linkedin.com for Career).")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Websites") {
                 ForEach(prefs.distractingSites, id: \.self) { site in
-                    HStack {
+                    HStack(spacing: Spacing.s) {
                         Image(systemName: "globe").foregroundStyle(.secondary)
                         Text(site)
                         Spacer()
+                        TopicExceptionsMenu(target: site, disabled: isLocked)
                         removeButton { prefs.distractingSites.removeAll { $0 == site } }
+                            .disabled(isLocked)
+                            .opacity(isLocked ? 0.35 : 1)
                     }
                 }
                 AddRow(label: "Add website", placeholder: "reddit.com", text: $newSite, onAdd: addSite)
@@ -596,6 +634,62 @@ struct DistractionsSettingsView: View {
         siteError = nil
         if !prefs.distractingSites.contains(domain) { prefs.distractingSites.append(domain) }
         newSite = ""
+    }
+}
+
+private struct TopicExceptionsMenu: View {
+    @Environment(Preferences.self) private var prefs
+    @Environment(HistoryStore.self) private var store
+    var target: String
+    var disabled: Bool
+
+    private var activeSubjects: [SubjectInfo] { store.activeSubjects }
+
+    private var allowedNames: [String] {
+        let allowed = prefs.allowedTopicIDs(for: target)
+        return activeSubjects.filter { allowed.contains($0.id) }.map(\.name)
+    }
+
+    private var labelText: String {
+        let names = allowedNames
+        if names.isEmpty { return "Allow for…" }
+        if names.count == 1 { return "Allowed: \(names[0])" }
+        return "Allowed: \(names.count) topics"
+    }
+
+    var body: some View {
+        Menu {
+            if activeSubjects.isEmpty {
+                Text("Add a topic first")
+            } else {
+                ForEach(activeSubjects) { subject in
+                    let isAllowed = prefs.isTargetAllowed(target, for: subject.id)
+                    Button {
+                        prefs.toggleTargetAllowed(target, for: subject.id)
+                    } label: {
+                        Label(subject.name, systemImage: isAllowed ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+            }
+        } label: {
+            Text(labelText)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(allowedNames.isEmpty ? Color.secondary : Color.focusTint)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    (allowedNames.isEmpty ? Color.primary.opacity(0.05) : Color.focusTint.opacity(0.12)),
+                    in: Capsule()
+                )
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .handCursor()
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .help("Allow this item automatically during selected topics")
     }
 }
 

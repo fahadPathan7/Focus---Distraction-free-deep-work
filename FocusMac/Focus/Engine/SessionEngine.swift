@@ -24,6 +24,9 @@ final class SessionEngine {
         }
     }
 
+    /// One-off app bundleIDs / website domains allowed for the next session before it starts.
+    var nextAllowedTargets: Set<String> = []
+
     private(set) var phase: EnginePhase = .idle
     private(set) var pendingRating: PendingRating?
     private(set) var undo: UndoInfo?
@@ -32,6 +35,8 @@ final class SessionEngine {
 
     /// Break length in minutes, read when a break would start. 0 means no break.
     @ObservationIgnored var breakMinutes: () -> Int = { 10 }
+    /// Current distraction strictness mode.
+    @ObservationIgnored var distractionStrictness: () -> DistractionStrictness = { .gentle }
     @ObservationIgnored var onEvent: ((EngineEvent) -> Void)?
     @ObservationIgnored var onLinkedGoalCompleted: ((UUID, Date) -> Void)?
     /// Called after every state change and on every timer tick (drives the menu bar).
@@ -71,7 +76,20 @@ final class SessionEngine {
     var isActivelyFocusing: Bool { focusRun.map { !$0.isPaused } ?? false }
 
     func hasContinued(_ target: String) -> Bool {
-        focusRun?.continuedTargets.contains(target) ?? false
+        isTargetAllowed(target)
+    }
+
+    /// Whether `target` is currently allowed (via topic exceptions, pre-start exceptions, study pass, or active timed pass).
+    func isTargetAllowed(_ target: String, topicAllowed: Set<String> = []) -> Bool {
+        guard let run = focusRun else { return false }
+        return run.activeAllowedTargets(at: clock.now, strictness: distractionStrictness(),
+                                        topicAllowed: topicAllowed).contains(target)
+    }
+
+    /// Whether the user can still use an "I Need This" pass in the current session.
+    var canUsePurposePass: Bool {
+        guard let run = focusRun else { return true }
+        return run.canUsePurposePass(strictness: distractionStrictness())
     }
 
     // MARK: - Actions
@@ -89,6 +107,10 @@ final class SessionEngine {
                            intention: intention.isEmpty ? nil : intention, gaps: [])
         run.originalBreak = preset?.breakMinutes
         run.linkedGoalID = goalID
+        if !nextAllowedTargets.isEmpty {
+            run.preAllowedTargets = Array(nextAllowedTargets).sorted()
+            nextAllowedTargets.removeAll()
+        }
         notifier.cancelAll()
         phase = .focusing(run)
         if let end = run.endsAt { notifier.scheduleFocusEnd(at: end, run: run) }
@@ -298,17 +320,26 @@ final class SessionEngine {
 
     func recordSlip(kind: SlipKind, target: String, continued: Bool) {
         guard var run = focusRun else { return }
-        run.slips.append(SlipDraft(at: clock.now, kind: kind, target: target, continued: continued))
+        let strictness = distractionStrictness()
+        let effectiveContinued = continued && strictness.allowsContinue
+        run.slips.append(SlipDraft(at: clock.now, kind: kind, target: target, continued: effectiveContinued))
+        if effectiveContinued, let passDuration = strictness.continuePassSeconds {
+            var passes = run.temporaryPasses ?? [:]
+            passes[target] = clock.now.addingTimeInterval(passDuration)
+            run.temporaryPasses = passes
+        }
         phase = .focusing(run)
         changed()
     }
 
     /// "I need this": kept in the history as a note, never as a slip, and the target isn't warned about again this session.
-    func allowTarget(_ target: String, kind: SlipKind) {
-        guard var run = focusRun else { return }
+    @discardableResult
+    func allowTarget(_ target: String, kind: SlipKind) -> Bool {
+        guard var run = focusRun, run.canUsePurposePass(strictness: distractionStrictness()) else { return false }
         run.slips.append(SlipDraft(at: clock.now, kind: kind, target: target, continued: false, needed: true))
         phase = .focusing(run)
         changed()
+        return true
     }
 
     // MARK: - Time
@@ -411,7 +442,11 @@ final class SessionEngine {
         if let undo { return undo.expiresAt }
         guard let end = focusRun?.endsAt ?? breakRun?.endsAt else { return nil }
         let seconds = end.timeIntervalSince(now)
-        return end.addingTimeInterval(-max(0, seconds.rounded(.up) - 1))
+        let minuteTick = end.addingTimeInterval(-max(0, seconds.rounded(.up) - 1))
+        if let passExpiry = focusRun?.nextPassExpiry(after: now) {
+            return min(minuteTick, passExpiry)
+        }
+        return minuteTick
     }
 
     private func updateTimer() {

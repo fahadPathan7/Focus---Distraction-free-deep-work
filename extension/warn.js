@@ -24,17 +24,24 @@
 
     shownFor = domain;
     globalThis.FocusOverlay.show({
+      domain,
       subtitle: `${minutesLeft(status)} min left · ${status.subject ?? "Focus"}`,
       note: `${domain} can wait until your break.`,
+      strictness: status.strictness ?? "gentle",
+      waitSeconds: status.waitSeconds ?? 0,
+      canUsePurposePass: status.canUsePurposePass ?? true,
+      continuePassMinutes: status.continuePassMinutes ?? null,
       onGoBack: () => {
         shownFor = null;
         send({ type: "slip", slip: { kind: "website", target: domain, continued: false } });
         send({ type: "leaveTab" });
       },
       onContinue: () => {
+        shownFor = null;
         send({ type: "slip", slip: { kind: "website", target: domain, continued: true } });
       },
       onPurpose: () => {
+        shownFor = null;
         send({ type: "slip", slip: { kind: "website", target: domain, continued: false, purpose: true } });
       },
     });

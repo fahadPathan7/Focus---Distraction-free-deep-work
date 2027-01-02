@@ -11,6 +11,10 @@ nonisolated struct BridgeStatus: Codable, Equatable, Sendable {
     var subject: String?
     var distractingSites: [String]
     var continuedTargets: [String]
+    var strictness: DistractionStrictness = .gentle
+    var waitSeconds: Int = 0
+    var canUsePurposePass: Bool = true
+    var continuePassMinutes: Int? = nil
 }
 
 nonisolated struct BridgeSlip: Codable, Equatable, Sendable {
