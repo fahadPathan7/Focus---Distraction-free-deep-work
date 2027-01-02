@@ -205,6 +205,7 @@ private struct SessionExceptionsRow: View {
     @Environment(Preferences.self) private var prefs
     var subjectID: UUID?
     @State private var showingPicker = false
+    @State private var isHovered = false
 
     private var topicAllowed: Set<String> {
         subjectID.map { prefs.allowedTargets(for: $0) } ?? []
@@ -222,39 +223,62 @@ private struct SessionExceptionsRow: View {
     }
 
     var body: some View {
+        let labels = summaryLabels
+        let hasSelection = !labels.isEmpty
         HStack(spacing: Spacing.xs) {
             Button {
                 showingPicker.toggle()
             } label: {
-                let labels = summaryLabels
-                HStack(spacing: 5) {
-                    Image(systemName: labels.isEmpty ? "checkmark.shield" : "checkmark.shield.fill")
-                        .font(.caption2)
-                        .foregroundStyle(labels.isEmpty ? Color.secondary : Color.focusTint)
-                    Text(labels.isEmpty
-                         ? "Allow app or site for this session"
-                         : "Allowed this session: \(labels.joined(separator: ", "))")
-                        .font(.caption)
-                        .foregroundStyle(labels.isEmpty ? Color.secondary : Color.primary)
+                HStack(spacing: 6) {
+                    Image(systemName: hasSelection ? "checkmark.shield.fill" : "checkmark.shield")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(hasSelection ? Color.focusTint : Color.focusTint.opacity(0.85))
+                    Text(hasSelection
+                         ? "Allowed: \(labels.joined(separator: ", "))"
+                         : "Allow app or site for this session")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .background(
+                    hasSelection
+                        ? Color.focusTint.opacity(isHovered ? 0.18 : 0.12)
+                        : Color.primary.opacity(isHovered ? 0.095 : 0.055),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            hasSelection
+                                ? Color.focusTint.opacity(isHovered ? 0.5 : 0.35)
+                                : Color.primary.opacity(isHovered ? 0.18 : 0.1),
+                            lineWidth: 1
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
             .handCursor()
+            .onHover { isHovered = $0 }
             .help("Temporarily allow distracting apps or websites for this session only")
             .popover(isPresented: $showingPicker, arrowEdge: .trailing) {
                 SessionExceptionsPopover(topicAllowed: topicAllowed)
             }
 
-            if !engine.nextAllowedTargets.isEmpty {
+            if hasSelection {
                 Button {
                     engine.nextAllowedTargets.removeAll()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
@@ -262,6 +286,7 @@ private struct SessionExceptionsRow: View {
                 .help("Clear session exceptions")
             }
         }
+        .padding(.top, 2)
     }
 }
 
