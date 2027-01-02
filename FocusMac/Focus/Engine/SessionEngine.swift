@@ -8,6 +8,7 @@ import Observation
 @Observable
 final class SessionEngine {
     static let minimumSavedSeconds: Double = 5 * 60
+    static let earlyCompletionRatio: Double = 0.80
     static let undoWindow: TimeInterval = 5
     static let overdueThreshold: TimeInterval = 60
     static let maxBreakExtensionMinutes = 10
@@ -133,7 +134,13 @@ final class SessionEngine {
         run.isPaused ? resume() : pause()
     }
 
-    /// Stops early. Saved as incomplete (if at least 5 minutes), undoable for 5 seconds.
+    /// True when a manually stopped session reached at least 80% of its planned duration (and ≥ 5 min).
+    static func isEarlyCompletion(focused: Double, planned: Double) -> Bool {
+        focused >= minimumSavedSeconds && planned > 0 && (focused / planned) >= earlyCompletionRatio
+    }
+
+    /// Stops early. Reaching ≥ 80% of planned time counts as completed and starts the intended break
+    /// once the 5-second undo window passes. Shorter sessions (≥ 5 min) are saved as wrapped-up early.
     func stop() {
         guard let run = focusRun else { return }
         finalizeUndo()
@@ -141,10 +148,16 @@ final class SessionEngine {
         let focused = run.focused(at: now)
         notifier.cancelAll()
         let shouldRecord = focused >= Self.minimumSavedSeconds
+        let completedEarly = Self.isEarlyCompletion(focused: focused, planned: run.plannedSeconds)
         if shouldRecord {
-            recorder.record(run.finished(endedAt: now, focused: focused, completed: false))
+            var finished = run.finished(endedAt: now, focused: focused, completed: completedEarly)
+            if completedEarly {
+                finished.plannedMinutes = max(1, Int((focused / 60).rounded()))
+            }
+            recorder.record(finished)
         }
-        undo = UndoInfo(run: run, recorded: shouldRecord, focusedSeconds: focused,
+        undo = UndoInfo(run: run, recorded: shouldRecord, completedEarly: completedEarly,
+                        focusedSeconds: focused,
                         expiresAt: now.addingTimeInterval(Self.undoWindow))
         phase = .idle
         onEvent?(.stopped)
@@ -168,6 +181,19 @@ final class SessionEngine {
         lastCompletedBreak = nil
         phase = .idle
         changed()
+    }
+
+    /// Starts a fresh break of `minutes` when idle (e.g. optional 5m/10m break after a shorter stop).
+    @discardableResult
+    func startBreak(minutes: Int) -> Bool {
+        guard minutes > 0, focusRun == nil, breakRun == nil else { return false }
+        let now = clock.now
+        let endsAt = now.addingTimeInterval(Double(minutes * 60))
+        lastCompletedBreak = nil
+        phase = .onBreak(BreakRun(startedAt: now, endsAt: endsAt))
+        notifier.scheduleBreakEnd(at: endsAt)
+        changed()
+        return true
     }
 
     /// Remaining break extension choices (`[5, 10]`, `[5]`, or `[]`), capped at 10 minutes total per break cycle.
@@ -348,11 +374,29 @@ final class SessionEngine {
         let pending = PendingRating(sessionID: info.run.sessionID, subjectID: info.run.subjectID,
                                     focusedSeconds: info.focusedSeconds,
                                     continuedSlips: info.run.slips.filter(\.continued).count,
-                                    completed: false, intention: info.run.intention)
-        pendingRating = pending
-        // Undo expiry leaves the engine idle, with no upcoming checkpoint.
-        persistNow()
-        onEvent?(.ratingRequested(pending))
+                                    completed: info.completedEarly, intention: info.run.intention)
+        if info.completedEarly {
+            if let goalID = info.run.linkedGoalID {
+                onLinkedGoalCompleted?(goalID, StudyDay.of(info.run.startedAt))
+            }
+            let minutes = info.run.originalBreak ?? max(0, breakMinutes())
+            let now = clock.now
+            if minutes > 0 {
+                let breakEnd = now.addingTimeInterval(Double(minutes * 60))
+                lastCompletedBreak = nil
+                phase = .onBreak(BreakRun(startedAt: now, endsAt: breakEnd))
+                notifier.scheduleBreakEnd(at: breakEnd)
+            }
+            pendingRating = pending
+            persistNow()
+            onEvent?(.focusCompleted(pending))
+            changed()
+        } else {
+            pendingRating = pending
+            // Undo expiry leaves the engine idle, with no upcoming checkpoint.
+            persistNow()
+            onEvent?(.ratingRequested(pending))
+        }
     }
 
     private func changed() {

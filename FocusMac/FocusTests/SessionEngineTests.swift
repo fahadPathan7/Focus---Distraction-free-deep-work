@@ -503,6 +503,49 @@ struct SessionEngineTests {
         #expect(BreakCountdownUrgency(remainingSeconds: 60) == .final)
         #expect(BreakCountdownUrgency(remainingSeconds: 0) == .final)
     }
+
+    @Test func stoppingAtEightyPercentOrMoreCompletesAndStartsIntendedBreak() {
+        let h = EngineHarness(breakMinutes: 10)
+        let goalID = UUID()
+        let preset = GoalFocusPreset(subjectID: subject, minutes: 45, breakMinutes: 10, intention: "")
+        var linkedCompleted = 0
+        h.engine.onLinkedGoalCompleted = { _, _ in linkedCompleted += 1 }
+
+        h.engine.startFocus(subjectID: subject, minutes: 45, goalID: goalID, preset: preset)
+        h.clock.advance(40 * 60) // 40/45 = 88.9% >= 80%
+        h.engine.stop()
+
+        #expect(h.engine.undo?.completedEarly == true)
+        #expect(h.recorder.recorded.first?.completed == true)
+        #expect(h.recorder.recorded.first?.plannedMinutes == 40)
+        #expect(h.engine.breakRun == nil) // waits for 5s undo window
+        #expect(linkedCompleted == 0)
+
+        h.clock.advance(SessionEngine.undoWindow)
+        h.engine.tick()
+        #expect(linkedCompleted == 1)
+        #expect(h.engine.pendingRating?.completed == true)
+        #expect(abs((h.engine.breakRun?.duration ?? 0) - 600) < 0.001)
+    }
+
+    @Test func stoppingUnderEightyPercentAllowsOptionalFiveOrTenMinuteBreak() {
+        let h = EngineHarness(breakMinutes: 10)
+        h.engine.startFocus(subjectID: subject, minutes: 45)
+        h.clock.advance(20 * 60) // 20/45 = 44.4% < 80%
+        h.engine.stop()
+
+        #expect(h.engine.undo?.completedEarly == false)
+        #expect(h.recorder.recorded.first?.completed == false)
+        h.clock.advance(SessionEngine.undoWindow)
+        h.engine.tick()
+        #expect(h.engine.breakRun == nil)
+        #expect(h.engine.pendingRating?.completed == false)
+
+        // Optional 5-minute break from Rating panel
+        #expect(h.engine.startBreak(minutes: 5))
+        #expect(abs((h.engine.breakRun?.duration ?? 0) - 300) < 0.001)
+        #expect(!h.engine.startBreak(minutes: 10)) // already on break
+    }
 }
 
 import SwiftUI

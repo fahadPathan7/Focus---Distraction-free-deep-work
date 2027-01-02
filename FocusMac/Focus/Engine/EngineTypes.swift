@@ -168,6 +168,8 @@ nonisolated struct UndoInfo: Equatable, Sendable {
     var run: FocusRun
     /// Whether the stopped session was saved (sessions under 5 minutes aren't).
     var recorded: Bool
+    /// Whether stopping met the ≥ 80% threshold to count as completed and start the intended break.
+    var completedEarly: Bool = false
     var focusedSeconds: Double
     var expiresAt: Date
 }

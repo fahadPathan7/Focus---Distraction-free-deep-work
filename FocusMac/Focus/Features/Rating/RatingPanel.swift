@@ -7,9 +7,12 @@ final class RatingPanelController {
     /// The visible rating panel on `screen`, if any (other panels stack below it on that display).
     func visibleWindow(on screen: NSScreen) -> NSWindow? { panels.window(on: screen) }
 
-    func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?, onRate: @escaping (Int?, String?) -> Void) {
+    func show(engine: SessionEngine, pending: PendingRating, subjectName: String, breakMinutes: Int?,
+              defaultBreakMinutes: Int = Preferences.standardBreakMinutes,
+              onRate: @escaping (Int?, String?) -> Void) {
         panels.show {
             RatingView(pending: pending, subjectName: subjectName, breakMinutes: breakMinutes,
+                       defaultBreakMinutes: defaultBreakMinutes,
                        engine: engine, onExtend: { [weak self] minutes in
                 guard let self, self.panels.isVisible else { return }
                 if engine.extend(sessionID: pending.sessionID, minutes: minutes) { self.close() }
@@ -31,12 +34,15 @@ struct RatingView: View {
     var subjectName: String
     /// Set when a break started as this session ended.
     var breakMinutes: Int? = nil
+    /// Preferred break length offered alongside 5 min when stopped early without an automatic break.
+    var defaultBreakMinutes: Int = Preferences.standardBreakMinutes
     var engine: SessionEngine
     var onExtend: (Int) -> Void = { _ in }
     var onRate: (Int?, String?) -> Void
 
     @State private var hovered: Int?
     @State private var hoveredExtend: Int?
+    @State private var hoveredBreak: Int?
     @State private var note = ""
     @FocusState private var noteFocused: Bool
 
@@ -52,6 +58,15 @@ struct RatingView: View {
         pending.completed ? .targetMet : .secondary
     }
 
+    private var activeBreakMinutes: Int? {
+        engine.breakRun.map { Int(($0.duration / 60).rounded()) } ?? breakMinutes
+    }
+
+    private var optionalBreakOptions: [Int] {
+        let secondary = (defaultBreakMinutes > 0 && defaultBreakMinutes != 5) ? defaultBreakMinutes : 10
+        return Array(Set([5, secondary])).sorted()
+    }
+
     var body: some View {
         VStack(spacing: Spacing.l) {
             // Top badge + break status
@@ -60,14 +75,14 @@ struct RatingView: View {
                     Circle()
                         .fill(headerTint.opacity(0.14))
                         .frame(width: 48, height: 48)
-                    Image(systemName: pending.completed ? "checkmark" : "stop.fill")
+                    Image(systemName: pending.completed ? "checkmark" : "checkmark.circle")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(headerTint)
                 }
                 .accessibilityHidden(true)
 
                 VStack(spacing: Spacing.s) {
-                    Text(pending.completed ? "Session complete" : "Session stopped")
+                    Text(pending.completed ? "Session complete" : "Session wrapped up")
                         .font(.title3.weight(.semibold))
 
                     // Metadata recap chips
@@ -75,13 +90,10 @@ struct RatingView: View {
                         metaChip(icon: "clock", text: Fmt.duration(pending.focusedSeconds), tint: .focusTint)
                         metaChip(icon: "book.closed", text: subjectName, tint: .primary)
                         slipChip
-                        if !pending.completed {
-                            metaChip(icon: "clock.badge.exclamationmark", text: "Early", tint: .secondary)
-                        }
                     }
 
-                    if let breakMinutes {
-                        Label("\(breakMinutes)-min break started", systemImage: "cup.and.saucer.fill")
+                    if let mins = activeBreakMinutes {
+                        Label("\(mins)-min break started", systemImage: "cup.and.saucer.fill")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.breakTint)
                             .padding(.horizontal, Spacing.m)
@@ -260,9 +272,53 @@ struct RatingView: View {
                     }
                 }
             }
+        } else if activeBreakMinutes == nil {
+            VStack(spacing: Spacing.m) {
+                Divider()
+                HStack(spacing: Spacing.s) {
+                    Label("Take a break", systemImage: "cup.and.saucer")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        ForEach(optionalBreakOptions, id: \.self) { mins in
+                            startBreakButton(mins)
+                        }
+                    }
+                    Spacer(minLength: Spacing.s)
+                    skipButton
+                }
+            }
         } else {
             skipButton
         }
+    }
+
+    private func startBreakButton(_ minutes: Int) -> some View {
+        let isHovered = hoveredBreak == minutes
+        return Button {
+            _ = engine.startBreak(minutes: minutes)
+        } label: {
+            Text("\(minutes)m")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.breakTint)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Color.breakTint.opacity(isHovered ? 0.22 : 0.13),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            Color.breakTint.opacity(isHovered ? 0.55 : 0.32),
+                            lineWidth: 1
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+        .handCursor()
+        .onHover { hoveredBreak = $0 ? minutes : (hoveredBreak == minutes ? nil : hoveredBreak) }
+        .help("Start a \(minutes)-minute break")
     }
 
     private func extendButton(_ minutes: Int) -> some View {

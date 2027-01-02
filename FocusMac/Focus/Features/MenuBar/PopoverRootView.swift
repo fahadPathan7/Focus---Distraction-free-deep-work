@@ -194,8 +194,11 @@ struct UndoToast: View {
     }
 
     private var message: String {
-        info.recorded
-            ? "Stopped early: \(Fmt.duration(info.focusedSeconds)) still counts."
+        if info.completedEarly {
+            return "Finished early: \(Fmt.duration(info.focusedSeconds)) counts as complete."
+        }
+        return info.recorded
+            ? "Wrapped up: \(Fmt.duration(info.focusedSeconds)) still counts."
             : "Session stopped. Under 5 minutes isn't saved."
     }
 }
